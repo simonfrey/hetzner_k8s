@@ -663,3 +663,17 @@ A security check of the public endpoint also showed no HSTS header. Grafana only
 - `docker/podcast-feeds/data/*_feed.xml`: the enclosure `length=` attributes now hold the real object sizes. The 130 files that downloaded fine in October are acast's 128 kbps re-encodes, about half the size of the originals the feed advertised. The repaired 65 are the original uploads.
 - `scripts/migrate-podcasts.sh`: downloads are validated (at least 1 MB, decodable with ffprobe), retried with backoff, never skipped when the existing file is invalid, and the script aborts before uploading if any download fails.
 - New `scripts/check-podcast-audio.sh`: checks every enclosure of the live feeds (HTTP 200, at least 1 MB, `length=` matches Content-Length, decodable as MP3) and exits non-zero on failure.
+
+## 2026-11-29: PairDrop for peer-to-peer file sharing at drop.tools.simon-frey.com
+
+**Decision (Simon):** Self-hosted AirDrop-style file sharing between laptop and phone through a plain URL. Compared Snapdrop (RobinLinus, repo re-created 2026-09, Rust backend, little activity), ShareDrop (acquired by LimeWire, frozen, needs Firebase) and **PairDrop** (`schlagmichdoch/PairDrop`, Snapdrop fork, actively released, v1.11.3 from 2026-11-26, GPL-3.0). PairDrop won: maintained, no external services, and it can pair devices by QR code or 6-digit code, so they can also find each other across networks.
+
+**Setup (`gitops/apps/pairdrop/`, `gitops/root-app/templates/pairdrop.yaml`):**
+- Image `ghcr.io/schlagmichdoch/pairdrop:v1.11.3` (the upstream image, not linuxserver's s6 image), started with `node server/index.js` as uid 1000, with a read-only root filesystem and all capabilities dropped.
+- One replica with `Recreate`. Rooms live in the signaling server's memory, so two replicas would split peers.
+- Peer grouping: PairDrop groups peers by the first `X-Forwarded-For` entry. Traefik gets the real client IP through the Hetzner LB's proxy protocol and overwrites client-supplied `X-Forwarded-For` (trusted only from 10.0.0.0/8), so the header can't be spoofed. `RATE_LIMIT=1` (one trusted proxy hop).
+- No basic auth: the QR-code/phone flow should just open the URL. The server only does signaling; file data goes browser to browser over WebRTC.
+- Donation and social buttons of the public instance are hidden.
+- DNS: covered by the existing `*.tools.simon-frey.com` wildcard. TLS: cert-manager `letsencrypt-prod`. HSTS middleware added.
+
+**Known limitation, no TURN server:** ICE uses PairDrop's default Google STUN server. Devices on the same Wi-Fi always connect. Across networks (for example phone on mobile data behind carrier NAT), WebRTC may fail without a TURN relay. `WS_FALLBACK` does not help here: the client uses it only when a browser has no WebRTC at all, not when ICE fails, so it stays off. Running coturn would need UDP and a 10000–20000 relay port range on a node's public IP, which Hetzner's LB (TCP only) can't provide. This was left out for now.

@@ -1,0 +1,80 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pairdrop
+  namespace: pairdrop
+spec:
+  # Single replica: peers are discovered via in-memory rooms on the signaling server,
+  # so two replicas would split users into separate, invisible-to-each-other groups.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: pairdrop
+  template:
+    metadata:
+      labels:
+        app: pairdrop
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: pairdrop
+          image: ghcr.io/schlagmichdoch/pairdrop:v1.11.3
+          # Run node directly instead of the image's `npm start` so nothing needs a writable HOME.
+          command: ["node", "server/index.js"]
+          env:
+            - name: NODE_ENV
+              value: production
+            # Traefik is the one trusted proxy hop; it overwrites client-supplied X-Forwarded-For
+            # (forwardedHeaders.trustedIPs is 10.0.0.0/8 only) and the real client IP comes from proxy protocol.
+            - name: RATE_LIMIT
+              value: "1"
+            # Hide the donation/social buttons of the public pairdrop.net instance.
+            - name: DONATION_BUTTON_ACTIVE
+              value: "false"
+            - name: TWITTER_BUTTON_ACTIVE
+              value: "false"
+            - name: MASTODON_BUTTON_ACTIVE
+              value: "false"
+            - name: BLUESKY_BUTTON_ACTIVE
+              value: "false"
+          ports:
+            - name: http
+              containerPort: 3000
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: 20m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+      volumes:
+        - name: tmp
+          emptyDir: {}

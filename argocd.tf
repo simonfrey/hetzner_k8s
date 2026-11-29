@@ -449,6 +449,18 @@ resource "helm_release" "argocd_root_app" {
     name  = "enableClaudeCode"
     value = tostring(var.enable_claude_code)
   }
+  set {
+    name  = "privateApps.repoURL"
+    value = var.private_apps_repo_url
+  }
+  set {
+    name  = "privateApps.path"
+    value = var.private_apps_path
+  }
+  set {
+    name  = "privateApps.targetRevision"
+    value = var.private_apps_revision
+  }
 
   depends_on = [helm_release.argocd]
 }
@@ -637,3 +649,92 @@ resource "kubernetes_secret" "plausible_credentials" {
   }
 }
 
+
+# ============================================================================
+# Private apps — deploy key, repo credential, namespaces and secrets
+# ============================================================================
+# Generic hook for workloads kept in a private repo (see variables.tf). The
+# root-app renders the "private-apps" Application only when the URL is set.
+
+locals {
+  private_apps_enabled = var.private_apps_repo_url != ""
+
+  # Names only (not the secret values), so they can be for_each keys.
+  private_apps_secret_names        = local.private_apps_enabled ? nonsensitive(toset(keys(var.private_apps_secrets))) : toset([])
+  private_apps_registry_namespaces = local.private_apps_enabled ? nonsensitive(toset([for r in var.private_apps_registry_auth : r.namespace])) : toset([])
+  private_apps_namespaces = local.private_apps_enabled ? nonsensitive(toset(concat(
+    [for s in var.private_apps_secrets : s.namespace],
+    [for r in var.private_apps_registry_auth : r.namespace],
+  ))) : toset([])
+
+  private_apps_registry_by_ns = { for r in var.private_apps_registry_auth : r.namespace => r }
+}
+
+# SSH keypair for ArgoCD to read the private repo. Add the public key
+# (terraform output private_apps_deploy_key_public) as a read-only deploy key.
+resource "tls_private_key" "private_apps_deploy_key" {
+  count     = local.private_apps_enabled ? 1 : 0
+  algorithm = "ED25519"
+}
+
+resource "kubernetes_secret" "argocd_repo_private_apps" {
+  count = local.private_apps_enabled ? 1 : 0
+
+  metadata {
+    name      = "argocd-repo-private-apps"
+    namespace = "argocd"
+    labels = {
+      "argocd.argoproj.io/secret-type" = "repository"
+    }
+  }
+
+  data = {
+    type          = "git"
+    url           = var.private_apps_repo_url
+    sshPrivateKey = tls_private_key.private_apps_deploy_key[0].private_key_openssh
+  }
+
+  depends_on = [helm_release.argocd]
+}
+
+resource "kubernetes_namespace" "private_apps" {
+  for_each = local.private_apps_namespaces
+
+  metadata {
+    name = each.value
+  }
+
+  depends_on = [helm_release.cilium]
+}
+
+resource "kubernetes_secret" "private_apps" {
+  for_each = local.private_apps_secret_names
+
+  metadata {
+    name      = each.value
+    namespace = kubernetes_namespace.private_apps[var.private_apps_secrets[each.value].namespace].metadata[0].name
+  }
+
+  data = var.private_apps_secrets[each.value].data
+}
+
+resource "kubernetes_secret" "private_apps_registry" {
+  for_each = local.private_apps_registry_namespaces
+
+  metadata {
+    name      = "registry-credentials"
+    namespace = kubernetes_namespace.private_apps[each.value].metadata[0].name
+  }
+
+  type = "kubernetes.io/dockerconfigjson"
+
+  data = {
+    ".dockerconfigjson" = jsonencode({
+      auths = {
+        (local.private_apps_registry_by_ns[each.value].server) = {
+          auth = base64encode("${local.private_apps_registry_by_ns[each.value].username}:${local.private_apps_registry_by_ns[each.value].password}")
+        }
+      }
+    })
+  }
+}

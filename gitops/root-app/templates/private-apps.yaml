@@ -1,0 +1,24 @@
+{{- if .Values.privateApps.repoURL }}
+# App-of-apps for workloads kept in a private repo. The repo holds ArgoCD
+# Application manifests in privateApps.path; Terraform creates the repo
+# credential, namespaces and secrets (argocd.tf, "Private apps").
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: private-apps
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "7"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: {{ .Values.privateApps.repoURL }}
+    targetRevision: {{ .Values.privateApps.targetRevision }}
+    path: {{ .Values.privateApps.path }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  {{- include "root-app.syncPolicy" . | nindent 2 }}
+{{- end }}

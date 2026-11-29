@@ -677,3 +677,15 @@ A security check of the public endpoint also showed no HSTS header. Grafana only
 - DNS: covered by the existing `*.tools.simon-frey.com` wildcard. TLS: cert-manager `letsencrypt-prod`. HSTS middleware added.
 
 **Known limitation, no TURN server:** ICE uses PairDrop's default Google STUN server. Devices on the same Wi-Fi always connect. Across networks (for example phone on mobile data behind carrier NAT), WebRTC may fail without a TURN relay. `WS_FALLBACK` does not help here: the client uses it only when a browser has no WebRTC at all, not when ICE fails, so it stays off. Running coturn would need UDP and a 10000–20000 relay port range on a node's public IP, which Hetzner's LB (TCP only) can't provide. This was left out for now.
+
+## 2026-11-29: Private apps, a generic hook for workloads kept out of this repo
+
+**Decision (Simon):** Some workloads must run in this cluster without their code, manifests or name appearing in this public repo. Instead of adding each one here (as with simon-frey.com), the repo gets one generic hook. It does not know which apps it runs.
+
+**Setup (`variables.tf`, `argocd.tf` section "Private apps", `gitops/root-app/templates/private-apps.yaml`):**
+- `private_apps_repo_url` (empty = off). When set, the root-app renders an Application `private-apps` (wave 7). It syncs `private_apps_path` (default `deploy/argocd`) of that repo into the `argocd` namespace. The private repo is an app-of-apps: it holds its own Application manifests.
+- Terraform generates an ED25519 deploy key and the ArgoCD repository secret, as for simon-frey.com. Add the public key (`terraform output private_apps_deploy_key_public`) to the private repo as a read-only deploy key after every rebuild.
+- `private_apps_secrets` (secret name → namespace + data) and `private_apps_registry_auth` (namespace, server, username, password → `kubernetes.io/dockerconfigjson` secret `registry-credentials`). Terraform creates every namespace used there. Both variables are sensitive; only their names are used as `for_each` keys (`nonsensitive`).
+- All values live only in `terraform.tfvars` (git-ignored). The private repo must not contain secrets either.
+
+**Trade-off:** Applications from the private repo use the `default` AppProject, so that repo has the same power over the cluster as this one. It is owned by the same person, so no separate AppProject for now.

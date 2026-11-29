@@ -19,6 +19,10 @@ spec:
         enableWindows: {{ .Values.enableWindows }}
         enableWebsite: {{ .Values.enableWebsite }}
         enableClaudeCode: {{ .Values.enableClaudeCode }}
+        privateApps:
+          repoURL: {{ .Values.privateApps.repoURL | quote }}
+          path: {{ .Values.privateApps.path | quote }}
+          targetRevision: {{ .Values.privateApps.targetRevision | quote }}
   destination:
     server: https://kubernetes.default.svc
     namespace: argocd

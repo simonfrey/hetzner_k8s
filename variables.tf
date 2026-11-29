@@ -259,3 +259,52 @@ variable "langy_gemini_api_key" {
   type        = string
   sensitive   = true
 }
+
+# ============================================================================
+# Private apps (optional)
+# ============================================================================
+# Workloads whose manifests must not be in this public repo. ArgoCD syncs the
+# folder `private_apps_path` of a private git repo (an app-of-apps: it holds
+# ArgoCD Application manifests). Terraform generates a deploy key for it and
+# creates the namespaces and secrets those apps need. Set the values only in
+# terraform.tfvars (git-ignored), so nothing about the apps ends up in git.
+
+variable "private_apps_repo_url" {
+  description = "SSH URL of the private git repo with ArgoCD Applications (empty = disabled)"
+  type        = string
+  default     = ""
+}
+
+variable "private_apps_path" {
+  description = "Folder in the private repo that holds the ArgoCD Application manifests"
+  type        = string
+  default     = "deploy/argocd"
+}
+
+variable "private_apps_revision" {
+  description = "Branch/tag/commit of the private repo to track"
+  type        = string
+  default     = "main"
+}
+
+variable "private_apps_secrets" {
+  description = "Opaque secrets for private apps, keyed by secret name. Their namespaces are created by Terraform."
+  type = map(object({
+    namespace = string
+    data      = map(string)
+  }))
+  default   = {}
+  sensitive = true
+}
+
+variable "private_apps_registry_auth" {
+  description = "Image pull credentials for private apps; each becomes a dockerconfigjson secret named registry-credentials in its namespace"
+  type = list(object({
+    namespace = string
+    server    = string
+    username  = string
+    password  = string
+  }))
+  default   = []
+  sensitive = true
+}

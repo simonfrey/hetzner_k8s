@@ -7,3 +7,8 @@ enableMonitoring: false
 enableWindows: true
 enableWebsite: false
 enableClaudeCode: false
+# Optional private app-of-apps (see variables.tf "Private apps"); disabled when repoURL is empty
+privateApps:
+  repoURL: ""
+  path: deploy/argocd
+  targetRevision: main

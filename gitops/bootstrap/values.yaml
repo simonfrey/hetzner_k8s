@@ -1,0 +1,5 @@
+# Set by Terraform (helm_release.argocd_root_app); defaults keep the chart renderable on its own.
+privateApps:
+  repoURL: ""
+  path: deploy/argocd
+  targetRevision: main

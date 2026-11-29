@@ -266,6 +266,23 @@ spec:
 2. Add an ArgoCD Application template in `gitops/root-app/templates/<app-name>.yaml`
 3. Commit and push — ArgoCD syncs automatically
 
+### Private apps (optional)
+
+Apps whose manifests must not be in this public repo live in a private git repo. That repo holds ArgoCD Application manifests (app-of-apps) in `deploy/argocd/`. Configure it only in `terraform.tfvars`:
+
+```hcl
+private_apps_repo_url = "git@github.com:you/private-repo.git"
+private_apps_revision = "main"
+private_apps_secrets = {
+  my-app-secrets = { namespace = "my-app", data = { API_KEY = "..." } }
+}
+private_apps_registry_auth = [
+  { namespace = "my-app", server = "ghcr.io", username = "you", password = "<PAT with read:packages>" }
+]
+```
+
+After `terraform apply`, add `terraform output -raw private_apps_deploy_key_public` to the private repo as a read-only deploy key. ArgoCD then syncs the `private-apps` Application. Terraform creates the namespaces, the secrets and an image pull secret `registry-credentials` per namespace.
+
 ## Monitoring (Optional)
 
 Enable via Terraform variable:

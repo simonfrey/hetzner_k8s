@@ -689,3 +689,14 @@ A security check of the public endpoint also showed no HSTS header. Grafana only
 - All values live only in `terraform.tfvars` (git-ignored). The private repo must not contain secrets either.
 
 **Trade-off:** Applications from the private repo use the `default` AppProject, so that repo has the same power over the cluster as this one. It is owned by the same person, so no separate AppProject for now.
+
+## 2026-12-02: Remove the eposecure exposure scanner
+
+**Decision (Simon):** eposecure is fully deactivated. No more scans run from the cluster.
+
+**Changes:**
+- Removed `gitops/apps/eposecure/` and `gitops/root-app/templates/eposecure.yaml`. When the root-app syncs, ArgoCD deletes the `eposecure` Application. Its `resources-finalizer` then prunes everything the app managed: the scanner Deployment, the `eposecure-postgres` cluster and its volume, the namespace, RBAC, and the Grafana dashboard ConfigMap in `monitoring`.
+- README: removed the "Exposure scanner" section. `gitops/apps/monitoring/values.yaml`: removed the eposecure mention from a comment. Grafana keeps login-only access.
+- The 2026-10-25 entries above stay as history.
+
+**Leftover on a running cluster:** The PostSync hook Job created Secret `monitoring/eposecure-grafana-datasource` outside ArgoCD tracking, so ArgoCD does not prune it. It only adds a dead "Exposure" datasource to Grafana. A fresh `terraform destroy` + apply never creates it. On the existing cluster it can be removed once with `kubectl -n monitoring delete secret eposecure-grafana-datasource`.

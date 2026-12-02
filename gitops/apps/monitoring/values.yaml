@@ -74,7 +74,7 @@ grafana:
       cpu: 500m
   defaultDashboardsEnabled: true
   defaultDashboardsTimezone: utc
-  # Login required for everything (e.g. eposecure scan results)
+  # Login required for everything
   grafana.ini:
     server:
       root_url: https://grafana.tools.simon-frey.com

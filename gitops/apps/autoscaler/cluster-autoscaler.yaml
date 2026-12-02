@@ -146,8 +146,8 @@ spec:
             - ./cluster-autoscaler
             - --cloud-provider=hetzner
             - --namespace=cluster-autoscaler
-            - --nodes=0:5:cx33:nbg1:workers
-            - --nodes=0:5:cx33:hel1:workers
+            - --nodes=1:5:cx33:nbg1:workers
+            - --nodes=1:5:cx33:hel1:workers
             - --scale-down-enabled=true
             - --scale-down-delay-after-add=5m
             - --scale-down-unneeded-time=5m

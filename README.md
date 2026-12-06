@@ -283,7 +283,7 @@ private_apps_registry_auth = [
 ]
 ```
 
-After `terraform apply`, add each public key from `terraform output -json private_apps_deploy_keys_public` to its repo as a read-only deploy key. ArgoCD then syncs one Application `private-apps-<key>` per repo. Terraform creates the namespaces, the secrets and an image pull secret `registry-credentials` per namespace. Each namespace in `git_sync_namespaces` also gets a secret `git-sync-ssh-<key>` (data key `ssh`) with that repo's deploy key, for git-sync sidecars.
+After `terraform apply`, add each public key from `terraform output -json private_apps_deploy_keys_public` to its repo as a read-only deploy key. ArgoCD then syncs one Application `private-apps-<key>` per repo (override with `app_name`; never rename an existing one, as the prune cascades to everything it deployed). Terraform creates the namespaces, the secrets and an image pull secret `registry-credentials` per namespace. Each namespace in `git_sync_namespaces` also gets a secret `git-sync-ssh-<key>` (data key `ssh`) with that repo's deploy key, for git-sync sidecars.
 
 ## Monitoring (Optional)
 

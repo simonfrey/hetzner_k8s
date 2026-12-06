@@ -187,3 +187,27 @@ extraObjects:
     spec:
       headers:
         stsSeconds: 31536000
+  # Fast, high-signal outage alert. The default KubeDeploymentReplicasMismatch
+  # waits 15m and is a warning, so a full outage looks like routine noise.
+  # Zero available pods means the service is down: page after 2m.
+  # The chart runs extraObjects through tpl, hence the escaped braces.
+  - apiVersion: operator.victoriametrics.com/v1beta1
+    kind: VMRule
+    metadata:
+      name: outage
+      namespace: monitoring
+    spec:
+      groups:
+        - name: outage
+          rules:
+            - alert: DeploymentUnavailable
+              expr: |
+                kube_deployment_status_replicas_available == 0
+                and on (namespace, deployment)
+                kube_deployment_spec_replicas > 0
+              for: 2m
+              labels:
+                severity: critical
+              annotations:
+                summary: '{{ "{{" }} $labels.namespace {{ "}}" }}/{{ "{{" }} $labels.deployment {{ "}}" }} has no available pods'
+                description: 'Deployment {{ "{{" }} $labels.namespace {{ "}}" }}/{{ "{{" }} $labels.deployment {{ "}}" }} has had zero ready pods for 2 minutes: it is down.'

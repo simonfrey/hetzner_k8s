@@ -14,7 +14,13 @@ spec:
     chart: postgres-operator
     targetRevision: "1.15.1"
     helm:
-      valuesObject: {}
+      valuesObject:
+        configKubernetes:
+          # Spread instances of a Postgres cluster over nodes, so a standby
+          # survives the loss of the primary's node. Preferred, not required:
+          # with a single worker the pods still schedule.
+          enable_pod_antiaffinity: true
+          pod_antiaffinity_preferred_during_scheduling: true
   destination:
     server: https://kubernetes.default.svc
     namespace: postgres-operator

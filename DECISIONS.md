@@ -700,3 +700,14 @@ A security check of the public endpoint also showed no HSTS header. Grafana only
 - The 2026-10-25 entries above stay as history.
 
 **Leftover on a running cluster:** The PostSync hook Job created Secret `monitoring/eposecure-grafana-datasource` outside ArgoCD tracking, so ArgoCD does not prune it. It only adds a dead "Exposure" datasource to Grafana. A fresh `terraform destroy` + apply never creates it. On the existing cluster it can be removed once with `kubectl -n monitoring delete secret eposecure-grafana-datasource`.
+
+## 2026-12-06: Postgres outage from a Patroni false negative; HA and an outage alert
+
+**Incident:** A private app went down for about 20 minutes (503 "no available server" from Traefik). Its single-instance Zalando Postgres was healthy and accepting connections, but Patroni logged `Process <pid> is not postmaster, too much difference between PID file start time and process start time` and treated Postgres as stopped. Patroni allows at most 3s between the start time in `postmaster.pid` and the process start time it computes from `/proc` (boot time + ticks). That computed value drifts when the node clock is adjusted; after about 2.5 days it was 3.28s off. Patroni then gave up the leader role, the Service lost its endpoint (Cilium: `connect: operation not permitted`), the app failed readiness, and Patroni's own restart attempts failed on the lock held by the still running postmaster.
+
+**Fix applied:** A clean `pg_ctl stop -m fast` of the orphaned postmaster inside the pod. Patroni started a fresh postmaster within seconds, took the leader role back, and the endpoint returned. No data loss.
+
+**Prevention:**
+- Postgres operator (`gitops/root-app/templates/postgres-operator.yaml`): preferred pod anti-affinity on `kubernetes.io/hostname`, so the instances of a multi-instance cluster spread over nodes. This changes the generated StatefulSets, so every Postgres cluster gets one rolling restart.
+- Apps that need it run two Postgres instances. Patroni then promotes the standby when the primary stops being recognised. A custom `patroni.pg_hba` list replaces Spilo's defaults, so it must add `replication standby` entries, otherwise the standby can't stream.
+- Monitoring (`gitops/apps/monitoring/values.yaml`): new critical VMRule `DeploymentUnavailable` (zero available pods for 2m). The default `KubeDeploymentReplicasMismatch` is a warning after 15m and sat among several long-firing warnings, so the outage did not stand out. The chart renders `extraObjects` through `tpl`, so `{{ $labels }}` in rules must be escaped.

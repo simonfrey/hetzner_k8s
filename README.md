@@ -268,11 +268,13 @@ spec:
 
 ### Private apps (optional)
 
-Apps whose manifests must not be in this public repo live in a private git repo. That repo holds ArgoCD Application manifests (app-of-apps) in `deploy/argocd/`. Configure it only in `terraform.tfvars`:
+Apps whose manifests must not be in this public repo live in private git repos. Each repo holds ArgoCD Application manifests (app-of-apps), by default in `deploy/argocd/`. Configure them only in `terraform.tfvars`:
 
 ```hcl
-private_apps_repo_url = "git@github.com:you/private-repo.git"
-private_apps_revision = "main"
+private_apps_repos = {
+  first  = { url = "git@github.com:you/private-repo.git" } # path = "deploy/argocd", revision = "main" by default
+  second = { url = "git@github.com:you/other-repo.git", git_sync_namespaces = ["my-app"] }
+}
 private_apps_secrets = {
   my-app-secrets = { namespace = "my-app", data = { API_KEY = "..." } }
 }
@@ -281,7 +283,7 @@ private_apps_registry_auth = [
 ]
 ```
 
-After `terraform apply`, add `terraform output -raw private_apps_deploy_key_public` to the private repo as a read-only deploy key. ArgoCD then syncs the `private-apps` Application. Terraform creates the namespaces, the secrets and an image pull secret `registry-credentials` per namespace.
+After `terraform apply`, add each public key from `terraform output -json private_apps_deploy_keys_public` to its repo as a read-only deploy key. ArgoCD then syncs one Application `private-apps-<key>` per repo. Terraform creates the namespaces, the secrets and an image pull secret `registry-credentials` per namespace. Each namespace in `git_sync_namespaces` also gets a secret `git-sync-ssh-<key>` (data key `ssh`) with that repo's deploy key, for git-sync sidecars.
 
 ## Monitoring (Optional)
 

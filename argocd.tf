@@ -449,18 +449,16 @@ resource "helm_release" "argocd_root_app" {
     name  = "enableClaudeCode"
     value = tostring(var.enable_claude_code)
   }
-  set {
-    name  = "privateApps.repoURL"
-    value = var.private_apps_repo_url
-  }
-  set {
-    name  = "privateApps.path"
-    value = var.private_apps_path
-  }
-  set {
-    name  = "privateApps.targetRevision"
-    value = var.private_apps_revision
-  }
+
+  # A list can't be passed via `set`, so the private app repos go in as values.
+  values = [yamlencode({
+    privateApps = [for name, repo in var.private_apps_repos : {
+      name           = name
+      repoURL        = repo.url
+      path           = repo.path
+      targetRevision = repo.revision
+    }]
+  })]
 
   depends_on = [helm_release.argocd]
 }
@@ -653,35 +651,46 @@ resource "kubernetes_secret" "plausible_credentials" {
 # ============================================================================
 # Private apps — deploy key, repo credential, namespaces and secrets
 # ============================================================================
-# Generic hook for workloads kept in a private repo (see variables.tf). The
-# root-app renders the "private-apps" Application only when the URL is set.
+# Generic hook for workloads kept in private repos (see variables.tf). The
+# root-app renders one Application "private-apps-<key>" per configured repo.
 
 locals {
-  private_apps_enabled = var.private_apps_repo_url != ""
+  private_apps_enabled = length(var.private_apps_repos) > 0
+
+  # One entry per (repo, namespace) pair that gets a git-sync SSH secret.
+  private_apps_git_sync = local.private_apps_enabled ? {
+    for pair in flatten([
+      for key, repo in var.private_apps_repos : [
+        for ns in repo.git_sync_namespaces : { key = key, namespace = ns }
+      ]
+    ]) : "${pair.key}/${pair.namespace}" => pair
+  } : {}
 
   # Names only (not the secret values), so they can be for_each keys.
   private_apps_secret_names        = local.private_apps_enabled ? nonsensitive(toset(keys(var.private_apps_secrets))) : toset([])
   private_apps_registry_namespaces = local.private_apps_enabled ? nonsensitive(toset([for r in var.private_apps_registry_auth : r.namespace])) : toset([])
-  private_apps_namespaces = local.private_apps_enabled ? nonsensitive(toset(concat(
-    [for s in var.private_apps_secrets : s.namespace],
-    [for r in var.private_apps_registry_auth : r.namespace],
-  ))) : toset([])
+  private_apps_namespaces = local.private_apps_enabled ? toset(concat(
+    nonsensitive([for s in var.private_apps_secrets : s.namespace]),
+    nonsensitive([for r in var.private_apps_registry_auth : r.namespace]),
+    [for p in local.private_apps_git_sync : p.namespace],
+  )) : toset([])
 
   private_apps_registry_by_ns = { for r in var.private_apps_registry_auth : r.namespace => r }
 }
 
-# SSH keypair for ArgoCD to read the private repo. Add the public key
-# (terraform output private_apps_deploy_key_public) as a read-only deploy key.
+# SSH keypair per repo for ArgoCD to read it. Add each public key
+# (terraform output -json private_apps_deploy_keys_public) as a read-only
+# deploy key to its repo.
 resource "tls_private_key" "private_apps_deploy_key" {
-  count     = local.private_apps_enabled ? 1 : 0
+  for_each  = var.private_apps_repos
   algorithm = "ED25519"
 }
 
 resource "kubernetes_secret" "argocd_repo_private_apps" {
-  count = local.private_apps_enabled ? 1 : 0
+  for_each = var.private_apps_repos
 
   metadata {
-    name      = "argocd-repo-private-apps"
+    name      = "argocd-repo-private-${each.key}"
     namespace = "argocd"
     labels = {
       "argocd.argoproj.io/secret-type" = "repository"
@@ -690,8 +699,8 @@ resource "kubernetes_secret" "argocd_repo_private_apps" {
 
   data = {
     type          = "git"
-    url           = var.private_apps_repo_url
-    sshPrivateKey = tls_private_key.private_apps_deploy_key[0].private_key_openssh
+    url           = each.value.url
+    sshPrivateKey = tls_private_key.private_apps_deploy_key[each.key].private_key_openssh
   }
 
   depends_on = [helm_release.argocd]
@@ -736,5 +745,20 @@ resource "kubernetes_secret" "private_apps_registry" {
         }
       }
     })
+  }
+}
+
+# The repo's deploy key for git-sync sidecars (apps that pull content from
+# the private repo at runtime). Secret `git-sync-ssh-<key>`, data key `ssh`.
+resource "kubernetes_secret" "private_apps_git_sync" {
+  for_each = local.private_apps_git_sync
+
+  metadata {
+    name      = "git-sync-ssh-${each.value.key}"
+    namespace = kubernetes_namespace.private_apps[each.value.namespace].metadata[0].name
+  }
+
+  data = {
+    ssh = tls_private_key.private_apps_deploy_key[each.value.key].private_key_openssh
   }
 }

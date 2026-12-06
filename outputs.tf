@@ -190,7 +190,7 @@ output "summary" {
   EOT
 }
 
-output "private_apps_deploy_key_public" {
-  description = "Public SSH key to add as a read-only deploy key to the private apps repo"
-  value       = var.private_apps_repo_url != "" ? tls_private_key.private_apps_deploy_key[0].public_key_openssh : null
+output "private_apps_deploy_keys_public" {
+  description = "Public SSH key per private apps repo (key of private_apps_repos); add each as a read-only deploy key to its repo"
+  value       = { for k, key in tls_private_key.private_apps_deploy_key : k => key.public_key_openssh }
 }

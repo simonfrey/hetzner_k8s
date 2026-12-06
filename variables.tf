@@ -263,28 +263,32 @@ variable "langy_gemini_api_key" {
 # ============================================================================
 # Private apps (optional)
 # ============================================================================
-# Workloads whose manifests must not be in this public repo. ArgoCD syncs the
-# folder `private_apps_path` of a private git repo (an app-of-apps: it holds
-# ArgoCD Application manifests). Terraform generates a deploy key for it and
-# creates the namespaces and secrets those apps need. Set the values only in
-# terraform.tfvars (git-ignored), so nothing about the apps ends up in git.
+# Workloads whose manifests must not be in this public repo. Each entry of
+# `private_apps_repos` is a private git repo that ArgoCD syncs as an
+# app-of-apps (the folder `path` holds ArgoCD Application manifests).
+# Terraform generates a deploy key per repo and creates the namespaces and
+# secrets those apps need. Set the values only in terraform.tfvars
+# (git-ignored), so nothing about the apps ends up in git.
 
-variable "private_apps_repo_url" {
-  description = "SSH URL of the private git repo with ArgoCD Applications (empty = disabled)"
-  type        = string
-  default     = ""
-}
+variable "private_apps_repos" {
+  description = <<-EOT
+    Private git repos with ArgoCD Applications, keyed by a short name (lowercase, DNS-safe; used in resource names).
+    Per repo: url (SSH URL), path (folder with the Application manifests), revision (branch/tag/commit),
+    git_sync_namespaces (namespaces that get a secret `git-sync-ssh-<key>` with data key `ssh` holding
+    this repo's deploy key, for git-sync sidecars; Terraform creates these namespaces). Empty map = disabled.
+  EOT
+  type = map(object({
+    url                 = string
+    path                = optional(string, "deploy/argocd")
+    revision            = optional(string, "main")
+    git_sync_namespaces = optional(list(string), [])
+  }))
+  default = {}
 
-variable "private_apps_path" {
-  description = "Folder in the private repo that holds the ArgoCD Application manifests"
-  type        = string
-  default     = "deploy/argocd"
-}
-
-variable "private_apps_revision" {
-  description = "Branch/tag/commit of the private repo to track"
-  type        = string
-  default     = "main"
+  validation {
+    condition     = alltrue([for k in keys(var.private_apps_repos) : can(regex("^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", k))])
+    error_message = "private_apps_repos keys must be lowercase DNS labels (a-z, 0-9, -)."
+  }
 }
 
 variable "private_apps_secrets" {

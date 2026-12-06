@@ -1,11 +1,25 @@
-{{- if .Values.privateApps.repoURL }}
+{{- /*
+  privateApps is a list of {name, repoURL, path, targetRevision}, one
+  Application "private-apps-<name>" each. Legacy form (a single map with
+  repoURL, from before 2026-12-06) still renders the old "private-apps"
+  Application, so a cluster whose Terraform values were not re-applied yet
+  keeps its apps instead of having them pruned.
+*/}}
+{{- $apps := list }}
+{{- if kindIs "slice" .Values.privateApps }}
+{{- $apps = .Values.privateApps }}
+{{- else if and (kindIs "map" .Values.privateApps) .Values.privateApps.repoURL }}
+{{- $apps = list (merge (dict "legacy" true) .Values.privateApps) }}
+{{- end }}
+{{- range $apps }}
+---
 # App-of-apps for workloads kept in a private repo. The repo holds ArgoCD
-# Application manifests in privateApps.path; Terraform creates the repo
-# credential, namespaces and secrets (argocd.tf, "Private apps").
+# Application manifests in its path; Terraform creates the repo credential,
+# namespaces and secrets (argocd.tf, "Private apps").
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: private-apps
+  name: {{ if .legacy }}private-apps{{ else }}private-apps-{{ .name }}{{ end }}
   namespace: argocd
   annotations:
     argocd.argoproj.io/sync-wave: "7"
@@ -14,11 +28,11 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: {{ .Values.privateApps.repoURL }}
-    targetRevision: {{ .Values.privateApps.targetRevision }}
-    path: {{ .Values.privateApps.path }}
+    repoURL: {{ .repoURL | quote }}
+    targetRevision: {{ .targetRevision | default "main" | quote }}
+    path: {{ .path | default "deploy/argocd" | quote }}
   destination:
     server: https://kubernetes.default.svc
     namespace: argocd
-  {{- include "root-app.syncPolicy" . | nindent 2 }}
+  {{- include "root-app.syncPolicy" $ | nindent 2 }}
 {{- end }}

@@ -711,3 +711,17 @@ A security check of the public endpoint also showed no HSTS header. Grafana only
 - Postgres operator (`gitops/root-app/templates/postgres-operator.yaml`): preferred pod anti-affinity on `kubernetes.io/hostname`, so the instances of a multi-instance cluster spread over nodes. This changes the generated StatefulSets, so every Postgres cluster gets one rolling restart.
 - Apps that need it run two Postgres instances. Patroni then promotes the standby when the primary stops being recognised. A custom `patroni.pg_hba` list replaces Spilo's defaults, so it must add `replication standby` entries, otherwise the standby can't stream.
 - Monitoring (`gitops/apps/monitoring/values.yaml`): new critical VMRule `DeploymentUnavailable` (zero available pods for 2m). The default `KubeDeploymentReplicasMismatch` is a warning after 15m and sat among several long-firing warnings, so the outage did not stand out. The chart renders `extraObjects` through `tpl`, so `{{ $labels }}` in rules must be escaped.
+
+## 2026-12-06: Private apps support multiple repos
+
+**Decision (Simon):** The private apps hook (2026-11-29) handled one private repo. A second private repo is needed, and one of its apps pulls content from the repo at runtime with a git-sync sidecar, so it needs the deploy key inside its namespace.
+
+**Changes:**
+- `variables.tf`: `private_apps_repo_url`, `private_apps_path` and `private_apps_revision` are replaced by one map `private_apps_repos` (key → `url`, optional `path` = `deploy/argocd`, `revision` = `main`, `git_sync_namespaces` = `[]`). The key is a short DNS-safe name used in resource names. Empty map = off. The variable is not sensitive (only URLs and names); `private_apps_secrets` and `private_apps_registry_auth` are unchanged and still only take effect when at least one repo is configured.
+- `argocd.tf`: per repo an ED25519 deploy key and an ArgoCD repository secret `argocd-repo-private-<key>` (was `argocd-repo-private-apps`). For each namespace in a repo's `git_sync_namespaces`, Terraform creates the namespace and a secret `git-sync-ssh-<key>` with data key `ssh` holding that repo's private deploy key.
+- Root app: the bootstrap chart forwards a list `privateApps` (`{name, repoURL, path, targetRevision}`) into the root Application's `valuesObject`. `helm_release.argocd_root_app` passes it via `values` (a list can't go through `set`). `gitops/root-app/templates/private-apps.yaml` renders one Application `private-apps-<key>` per entry (was a single `private-apps`), still wave 7. Until Terraform is re-applied, a running cluster still passes the old single-map value; the template then renders the old `private-apps` Application, so pushing this change alone does not prune the existing apps.
+- `outputs.tf`: `private_apps_deploy_key_public` is replaced by `private_apps_deploy_keys_public`, a map key → public key.
+
+**Manual step after every rebuild:** add each public key from `terraform output -json private_apps_deploy_keys_public` to its repo as a read-only deploy key.
+
+**Trade-off:** The git-sync secret reuses the ArgoCD deploy key instead of a separate key per consumer. It is read-only and scoped to one repo, and it saves a second manual deploy key step per rebuild.

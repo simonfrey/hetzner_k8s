@@ -454,6 +454,7 @@ resource "helm_release" "argocd_root_app" {
   values = [yamlencode({
     privateApps = [for name, repo in var.private_apps_repos : {
       name           = name
+      appName        = coalesce(repo.app_name, "private-apps-${name}")
       repoURL        = repo.url
       path           = repo.path
       targetRevision = repo.revision

@@ -725,3 +725,5 @@ A security check of the public endpoint also showed no HSTS header. Grafana only
 **Manual step after every rebuild:** add each public key from `terraform output -json private_apps_deploy_keys_public` to its repo as a read-only deploy key.
 
 **Trade-off:** The git-sync secret reuses the ArgoCD deploy key instead of a separate key per consumer. It is read-only and scoped to one repo, and it saves a second manual deploy key step per rebuild.
+
+**Follow-up (same day): optional `app_name`.** Renaming the existing `private-apps` Application would make ArgoCD prune it. With its `resources-finalizer` that cascades to everything it deployed, including a Postgres cluster CR, so the operator would delete the database. Each repo can therefore set `app_name` (default `private-apps-<key>`). The existing repo keeps `app_name = "private-apps"` in `terraform.tfvars`, so nothing is renamed or pruned. Rule: never rename a private app's Application on a running cluster.

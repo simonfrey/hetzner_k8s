@@ -1,6 +1,6 @@
 {{- /*
-  privateApps is a list of {name, repoURL, path, targetRevision}, one
-  Application "private-apps-<name>" each. Legacy form (a single map with
+  privateApps is a list of {name, appName, repoURL, path, targetRevision}, one
+  Application each, named appName (default "private-apps-<name>"). Legacy form (a single map with
   repoURL, from before 2026-12-06) still renders the old "private-apps"
   Application, so a cluster whose Terraform values were not re-applied yet
   keeps its apps instead of having them pruned.
@@ -19,7 +19,7 @@
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: {{ if .legacy }}private-apps{{ else }}private-apps-{{ .name }}{{ end }}
+  name: {{ if .legacy }}private-apps{{ else }}{{ .appName | default (printf "private-apps-%s" .name) }}{{ end }}
   namespace: argocd
   annotations:
     argocd.argoproj.io/sync-wave: "7"

@@ -275,13 +275,16 @@ variable "private_apps_repos" {
     Private git repos with ArgoCD Applications, keyed by a short name (lowercase, DNS-safe; used in resource names).
     Per repo: url (SSH URL), path (folder with the Application manifests), revision (branch/tag/commit),
     git_sync_namespaces (namespaces that get a secret `git-sync-ssh-<key>` with data key `ssh` holding
-    this repo's deploy key, for git-sync sidecars; Terraform creates these namespaces). Empty map = disabled.
+    this repo's deploy key, for git-sync sidecars; Terraform creates these namespaces), app_name (name of
+    the ArgoCD Application, default private-apps-<key>; set it to keep an existing Application's name, since
+    renaming prunes the old one together with everything it deployed). Empty map = disabled.
   EOT
   type = map(object({
     url                 = string
     path                = optional(string, "deploy/argocd")
     revision            = optional(string, "main")
     git_sync_namespaces = optional(list(string), [])
+    app_name            = optional(string)
   }))
   default = {}
 

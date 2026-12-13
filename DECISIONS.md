@@ -727,3 +727,16 @@ A security check of the public endpoint also showed no HSTS header. Grafana only
 **Trade-off:** The git-sync secret reuses the ArgoCD deploy key instead of a separate key per consumer. It is read-only and scoped to one repo, and it saves a second manual deploy key step per rebuild.
 
 **Follow-up (same day): optional `app_name`.** Renaming the existing `private-apps` Application would make ArgoCD prune it. With its `resources-finalizer` that cascades to everything it deployed, including a Postgres cluster CR, so the operator would delete the database. Each repo can therefore set `app_name` (default `private-apps-<key>`). The existing repo keeps `app_name = "private-apps"` in `terraform.tfvars`, so nothing is renamed or pruned. Rule: never rename a private app's Application on a running cluster.
+
+## 2026-12-13: MinIO image built from source
+
+**Problem:** `simon-frey.com/files/*` (incl. the podcast MP3s) returned 503 for 11 days. The minio pod was in `ImagePullBackOff`: `docker.io/minio/minio` no longer exists ("pull access denied, repository does not exist"). MinIO stopped publishing community images, `quay.io/minio/*` needs a login, and the `minio/minio` and `minio/mc` GitHub repos are archived. The pod had only kept running while a node still had `:latest` cached.
+
+**Decision:** Build the image ourselves from the official upstream source, pinned to the final community releases (`minio` `RELEASE.2025-10-15T17-29-55Z`, `mc` `RELEASE.2025-08-13T08-35-41Z`). No third-party fork gets access to the data, and the on-disk format of the existing PVC stays compatible.
+
+**Setup:**
+- `docker/minio/Dockerfile`: multi-stage Go build of both binaries, alpine runtime. `minio` is the entrypoint; `mc` is included for the PostSync bucket job.
+- `.github/workflows/minio-image.yaml`: builds, runs a smoke test (start server, create bucket, anonymous read, upload, public GET) and pushes `ghcr.io/simonfrey/hetzner_k8s/minio:<release>` and `:<sha>` on main.
+- `gitops/apps/simon-frey-com-files/`: the Deployment and the PostSync Job use the pinned tag instead of `:latest`.
+
+**Trade-off:** These releases get no more upstream security fixes. MinIO only serves public reads here and the console is behind `files-admin`. If that becomes a problem, migrate the bucket to a maintained S3 server (e.g. Garage or SeaweedFS) with `mc mirror`.

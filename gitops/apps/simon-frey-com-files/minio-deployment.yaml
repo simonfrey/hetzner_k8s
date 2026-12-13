@@ -16,7 +16,7 @@ spec:
     spec:
       containers:
         - name: minio
-          image: minio/minio:latest
+          image: ghcr.io/simonfrey/hetzner_k8s/minio:RELEASE.2025-10-15T17-29-55Z # built from source, docker/minio
           args:
             - server
             - /data

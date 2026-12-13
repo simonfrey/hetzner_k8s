@@ -1,0 +1,79 @@
+name: MinIO Image
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docker/minio/**"
+      - ".github/workflows/minio-image.yaml"
+  pull_request:
+    paths:
+      - "docker/minio/**"
+      - ".github/workflows/minio-image.yaml"
+  workflow_dispatch:
+
+env:
+  # Keep in sync with MINIO_TAG in docker/minio/Dockerfile and the image tag
+  # in gitops/apps/simon-frey-com-files/.
+  MINIO_TAG: RELEASE.2025-10-15T17-29-55Z
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: docker/minio
+          load: true
+          tags: minio:test
+
+      - name: Smoke test
+        run: |
+          set -euo pipefail
+          docker run --rm --entrypoint /usr/bin/minio minio:test --version
+          docker run --rm --entrypoint /usr/bin/mc minio:test --version
+          docker run -d --name minio-test -p 9000:9000 \
+            -e MINIO_ROOT_USER=smoketest -e MINIO_ROOT_PASSWORD=smoketest-password \
+            minio:test server /data --console-address :9001
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:9000/minio/health/ready && break
+            sleep 1
+          done
+          curl -sf http://localhost:9000/minio/health/ready || { docker logs minio-test; exit 1; }
+          # Same steps as the PostSync job: bucket, anonymous read, upload, public GET
+          docker exec minio-test sh -c '
+            set -e
+            mc alias set local http://127.0.0.1:9000 smoketest smoketest-password
+            mc mb --ignore-existing local/public
+            mc anonymous set download local/public
+            echo hello > /tmp/hello.txt
+            mc cp /tmp/hello.txt local/public/hello.txt'
+          [ "$(curl -sf http://localhost:9000/public/hello.txt)" = "hello" ] || { echo "FAIL: anonymous GET"; exit 1; }
+          docker rm -f minio-test
+          echo "Smoke test passed"
+
+      - name: Login to GHCR
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push to GHCR
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/build-push-action@v6
+        with:
+          context: docker/minio
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository }}/minio:${{ env.MINIO_TAG }}
+            ghcr.io/${{ github.repository }}/minio:${{ github.sha }}

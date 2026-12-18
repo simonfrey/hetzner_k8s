@@ -12,23 +12,25 @@ vmsingle:
       resources:
         requests:
           storage: 10Gi
+    # p95 789Mi, peaks ~1.4Gi (2026-12): request real usage so the scheduler sees it
     resources:
       requests:
         cpu: 100m
-        memory: 512Mi
-      limits:
         memory: 1Gi
+      limits:
+        memory: 1536Mi
 
 # VMAgent (scrapes metrics, sends to VMSingle)
 vmagent:
   spec:
     selectAllByDefault: true
+    # p95 159Mi (2026-12)
     resources:
       requests:
         cpu: 50m
-        memory: 64Mi
+        memory: 192Mi
       limits:
-        memory: 256Mi
+        memory: 384Mi
 
 # VMAlert (evaluates rules, sends to VMAlertmanager)
 vmalert:
@@ -68,9 +70,9 @@ grafana:
   resources:
     requests:
       cpu: 50m
-      memory: 128Mi
+      memory: 192Mi
     limits:
-      memory: 256Mi
+      memory: 384Mi
       cpu: 500m
   defaultDashboardsEnabled: true
   defaultDashboardsTimezone: utc

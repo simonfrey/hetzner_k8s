@@ -17,6 +17,11 @@ spec:
       valuesObject:
         deployment:
           kind: DaemonSet
+        # p95 153Mi (2026-12); had no requests, so the scheduler ignored it
+        resources:
+          requests:
+            cpu: 50m
+            memory: 192Mi
         tolerations:
           - key: node-role.kubernetes.io/control-plane
             operator: Exists

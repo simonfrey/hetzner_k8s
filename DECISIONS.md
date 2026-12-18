@@ -740,3 +740,24 @@ A security check of the public endpoint also showed no HSTS header. Grafana only
 - `gitops/apps/simon-frey-com-files/`: the Deployment and the PostSync Job use the pinned tag instead of `:latest`.
 
 **Trade-off:** These releases get no more upstream security fixes. MinIO only serves public reads here and the console is behind `files-admin`. If that becomes a problem, migrate the bucket to a maintained S3 server (e.g. Garage or SeaweedFS) with `mc mirror`.
+
+## 2026-12-18: Worker out of memory took simon-frey.com/blog and truecrimebayern.de down overnight
+
+**Incident:** From 2026-12-17 ~19:00 UTC to 2026-12-18 ~04:00 UTC both sites were down or flapping. Worker `workers-577c…` ran out of memory: the kernel OOM killer fired 10–18 times per 10 minutes all night, and cilium-agent restarted 106 times, Traefik 79, MySQL 96, carrd 41/44. Every Cilium restart cuts pod networking for the whole node. All pods of both sites (WordPress, MySQL, nginx-cache, simon-frey-com-main, both carrd replicas) were on that node. The node went NotReady at 00:21, 01:19 and 03:13; after the last one its pods were evicted, restarted on the other worker and the sites came back. No manual intervention.
+
+**Root cause:**
+1. On 2026-12-13 ~19:00 the other worker (`workers-4c9c…`) restarted. All its pods moved to `577c` and never moved back: for four days `4c9c` had 0.2Gi memory requested and 3.7Gi free, `577c` had 6.3Gi requested on a 7.7Gi node with 400–900Mi free. The scheduler only places pods at start; nothing rebalances.
+2. Memory requests were far below real usage (vmsingle 512Mi vs ~790Mi p95, chrome in certifiedsovereign 512Mi vs ~660Mi p95 and 1.3Gi peaks, WordPress, MySQL, Traefik without requests), so the scheduler saw room that wasn't there.
+3. Workers had no `systemReserved`/`kubeReserved` and default eviction thresholds, so instead of the kubelet evicting pods early, the kernel OOM killer hit system pods (Cilium) at random.
+4. kwatch and alertmanager ran on the same node and restarted too, so no alert got out.
+
+**Changes:**
+- `talos.tf`: workers (and kubevirt worker) get `systemReserved` 256Mi, `kubeReserved` 512Mi, `evictionHard memory.available<300Mi` and `evictionSoft <600Mi` (1m grace). The control plane scheduler gets a default soft topology spread (`maxSkew 1` per hostname, `ScheduleAnyway`) so replicas of one owner spread over nodes, also for private apps whose manifests aren't in this repo.
+- `gitops/root-app/templates/descheduler.yaml` (new): descheduler 0.37.0 as a CronJob every 15 min with `LowNodeUtilization` (under 30% / over 60% memory requests), `RemoveDuplicates` and topology spread. `nodeFit: true`; pods with a PVC are not evicted because Hetzner volumes are bound to one location.
+- Memory requests raised to the 7-day p95 plus headroom: vmsingle 1Gi (limit 1.5Gi), vmagent 192Mi, Grafana 192Mi, MySQL 512Mi, WordPress 448Mi, MinIO 192Mi, apache-php 160Mi, Traefik 192Mi (was none).
+
+**Kept:** the `minAvailable: 1` PDBs on single-replica site pods (2026-03-06). The descheduler can't evict those, but it can move the large unprotected pods (Grafana, plausible, chrome, MinIO, …), which frees enough memory.
+
+**Rollout note:** hcloud servers have `ignore_changes = [user_data]`, so the Talos changes apply to newly created workers (autoscaler) and on the next rebuild from scratch. Running nodes keep their old kubelet and scheduler config until then.
+
+**Open:** carrd (truecrimebayern.de) and certifiedsovereign live in the private apps repo; their requests (chrome!) and an explicit spread for carrd's two replicas need to be set there.

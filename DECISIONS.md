@@ -772,3 +772,9 @@ A security check of the public endpoint also showed no HSTS header. Grafana only
 - `kubevirt.io` from the read-only debug ClusterRole (`manifests/read.yml`), the KubeVirt learnings from CLAUDE.md (TCG emulation, BIOS boot, virtio-scsi, CDI HTTP import; still in the entries above), and the Windows parts of README and `scripts/post-deploy.sh`.
 
 **Live leftovers not managed by git:** the `cdis.cdi.kubevirt.io` and `kubevirts.kubevirt.io` CRDs, and two `Released` PVs (`windows/windows-os-disk` 50Gi, `windows/windows-iso` 10Gi, reclaim policy `Retain`) whose Hetzner volumes still exist. They disappear with the next rebuild from scratch, except the Hetzner volumes, which must be deleted in Hetzner.
+
+## 2026-12-18: simon-frey-com-main uses the Recreate strategy
+
+**Problem:** Rolling out the new memory requests left the new simon-frey-com-main pod stuck in `Init` with `Multi-Attach error` for the `links-cache` PVC. It is a ReadWriteOnce Hetzner volume; with `RollingUpdate` the new pod got scheduled on the other worker while the old pod still held the volume. The old pod kept serving, so there was no downtime, but every rollout that lands on another node deadlocks.
+
+**Change:** `strategy: Recreate` in `gitops/apps/simon-frey-com-main/deployment.yaml`, same as WordPress and MinIO. Trade-off: a few seconds of downtime on each rollout of the main site.

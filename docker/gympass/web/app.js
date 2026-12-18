@@ -144,12 +144,12 @@
   // ---- filtering + results ------------------------------------------------------
   function filtered() {
     const active = state.people.filter((p) => p.passes.some((id) => passInfo(id)));
-    const q = state.q.toLowerCase();
+    const words = state.q.toLowerCase().split(/\s+/).filter(Boolean);
     const res = [];
     for (const v of data.venues) {
-      if (q) {
+      if (words.length) {
         const hay = (v.n + " " + (v.a || "") + " " + (cityNames[v.c] || "") + " " + Object.values(v.p).map((e) => e.n || "").join(" ")).toLowerCase();
-        if (!hay.includes(q)) continue;
+        if (!words.every((w) => hay.includes(w))) continue;
       }
       const access = active.map((p) => accessFor(p, v));
       if (active.length && access.some((a) => !a.length)) continue;

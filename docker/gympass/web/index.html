@@ -15,17 +15,11 @@
     <div class="controls-head">
       <h1 class="brand">Gym pass overlap</h1>
       <p class="intro">Add your memberships and your friends'. See every studio where all of you can train: Urban Sports Club, EGYM Wellpass, Wellhub, Epassi.</p>
+      <div class="share-box"><span id="share-msg" role="status"></span><button type="button" id="share" class="pill outline">Copy link to comparison</button></div>
     </div>
     <div class="people-row">
       <div id="people"></div>
       <button type="button" id="add-person" class="add-card">+ Add a friend</button>
-      <div class="toolbar">
-        <label class="search">Search
-          <input id="q" type="search" placeholder="Studio, street or city" autocomplete="off">
-        </label>
-        <button type="button" id="share" class="pill outline">Copy link</button>
-        <span id="share-msg" role="status"></span>
-      </div>
     </div>
   </section>
 
@@ -37,6 +31,9 @@
     <div class="panes">
       <div id="map" aria-label="Map of matching studios (OpenStreetMap)"></div>
       <div class="list-col">
+        <label class="search">Search
+          <input id="q" type="search" placeholder="Studio, street or city" autocomplete="off">
+        </label>
         <ol id="list"></ol>
         <button type="button" id="more" class="pill dark wide" hidden>Show more</button>
       </div>

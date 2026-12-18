@@ -79,7 +79,7 @@ class Handler(BaseHTTPRequestHandler):
         ctype = mimetypes.guess_type(full)[0] or "application/octet-stream"
         if ctype.startswith("text/") or ctype in ("application/javascript",):
             ctype += "; charset=utf-8"
-        cache = "public, max-age=300" if rel == "index.html" else "public, max-age=86400"
+        cache = "public, max-age=86400" if rel.startswith("vendor/") else "public, max-age=300"
         self._send(full, ctype, cache)
 
     do_HEAD = do_GET

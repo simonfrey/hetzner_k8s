@@ -1,13 +1,14 @@
 "use strict";
 // State lives in the URL hash so a comparison can be shared:
-// #c=berlin&k=gym,yoga&q=text&p=You:usc.classic,wellpass.wellpass;Anna:wellhub.gold
+// #q=text&p=You:usc.classic,wellpass.wellpass;Anna:wellhub.gold
 (function () {
   const PAGE = 100;
-  const COLORS = { usc: "#3b5bdb", wellpass: "#e8590c", wellhub: "#c2255c", epassi: "#2b8a3e" };
+  const COLORS = { usc: "#111", wellpass: "#111", wellhub: "#111", epassi: "#111" };
   let data = null;
-  let state = { city: "berlin", cats: [], q: "", people: [{ name: "You", passes: [] }] };
+  let state = { q: "", people: [{ name: "You", passes: [] }] };
   let shown = PAGE;
-  let map = null, layer = null, mapCity = null;
+  let cityNames = {};
+  let map = null, layer = null, lastFit = null;
 
   const $ = (s) => document.querySelector(s);
   const el = (tag, attrs, ...kids) => {
@@ -25,8 +26,6 @@
   // ---- state <-> hash -------------------------------------------------------
   function readHash() {
     const h = new URLSearchParams(location.hash.slice(1));
-    if (h.get("c")) state.city = h.get("c");
-    state.cats = (h.get("k") || "").split(",").filter(Boolean);
     state.q = h.get("q") || "";
     if (h.get("p")) {
       state.people = h.get("p").split(";").map((chunk, i) => {
@@ -43,8 +42,6 @@
   function writeHash() {
     const clean = (s) => s.replace(/[;:,&=#]/g, " ").trim();
     const h = new URLSearchParams();
-    h.set("c", state.city);
-    if (state.cats.length) h.set("k", state.cats.join(","));
     if (state.q) h.set("q", state.q);
     h.set("p", state.people.map((p) => clean(p.name) + ":" + p.passes.join(",")).join(";"));
     history.replaceState(null, "", "#" + h.toString());
@@ -113,7 +110,7 @@
         });
         const li = el("li", null, sel);
         if (person.passes.length > 1) {
-          const x = el("button", { type: "button", class: "ghost small", "aria-label": "Remove membership", text: "×" });
+          const x = el("button", { type: "button", class: "icon-btn", "aria-label": "Remove membership", text: "×" });
           x.addEventListener("click", () => { person.passes.splice(i, 1); renderPeople(); update(); });
           li.append(x);
         }
@@ -131,23 +128,6 @@
   }
 
   function renderFilters() {
-    const city = $("#city");
-    city.textContent = "";
-    for (const c of data.cities) city.append(el("option", { value: c.id, text: c.name }));
-    if (!data.cities.some((c) => c.id === state.city)) state.city = data.cities[0].id;
-    city.value = state.city;
-    city.addEventListener("change", () => { state.city = city.value; update(); });
-
-    const cats = $("#cats");
-    for (const [key, label] of Object.entries(data.categories)) {
-      const cb = el("input", { type: "checkbox", value: key });
-      cb.checked = state.cats.includes(key);
-      cb.addEventListener("change", () => {
-        state.cats = [...cats.querySelectorAll("input:checked")].map((x) => x.value);
-        update();
-      });
-      cats.append(el("label", { class: "chip" }, cb, el("span", { text: label })));
-    }
     const q = $("#q");
     q.value = state.q;
     let t = null;
@@ -167,10 +147,8 @@
     const q = state.q.toLowerCase();
     const res = [];
     for (const v of data.venues) {
-      if (v.c !== state.city) continue;
-      if (state.cats.length && !(v.k || []).some((k) => state.cats.includes(k))) continue;
       if (q) {
-        const hay = (v.n + " " + (v.a || "") + " " + Object.values(v.p).map((e) => e.n || "").join(" ")).toLowerCase();
+        const hay = (v.n + " " + (v.a || "") + " " + (cityNames[v.c] || "") + " " + Object.values(v.p).map((e) => e.n || "").join(" ")).toLowerCase();
         if (!hay.includes(q)) continue;
       }
       const access = active.map((p) => accessFor(p, v));
@@ -183,7 +161,8 @@
   function venueItem({ v, access, people }) {
     const li = el("li", { class: "venue" });
     li.append(el("h3", { text: v.n }));
-    if (v.a) li.append(el("p", { class: "addr", text: v.a }));
+    const where = [v.a, v.a && v.a.includes(cityNames[v.c]) ? null : cityNames[v.c]].filter(Boolean).join(" · ");
+    if (where) li.append(el("p", { class: "addr", text: where }));
     if (v.k) li.append(el("p", { class: "cats", text: v.k.map((k) => data.categories[k] || k).join(" · ") }));
     if (people.length) {
       const who = el("ul", { class: "who" });
@@ -211,11 +190,11 @@
   function renderResults(resetPaging) {
     if (resetPaging) shown = PAGE;
     const { res, active } = filtered();
-    const cityName = (data.cities.find((c) => c.id === state.city) || {}).name || "";
     let head;
-    if (!active.length) head = `${res.length.toLocaleString()} studios in ${cityName}. Add a membership to filter.`;
-    else if (active.length === 1) head = `${res.length.toLocaleString()} studios in ${cityName} for ${active[0].name}`;
-    else head = `${res.length.toLocaleString()} studios in ${cityName} where ${active.map((p) => p.name).join(" & ")} can all train`;
+    if (!active.length) head = "studios in 15 cities. Add a membership to filter.";
+    else if (active.length === 1) head = `studios for ${active[0].name}`;
+    else head = `studios where ${active.map((p) => p.name).join(" & ")} can all train`;
+    $("#count-num").textContent = res.length.toLocaleString();
     $("#count").textContent = head;
 
     const list = $("#list");
@@ -237,26 +216,24 @@
       }).addTo(map);
       layer = L.layerGroup().addTo(map);
     }
-    if (mapCity !== state.city) {
-      const c = data.cities.find((x) => x.id === state.city);
-      map.setView([c.lat, c.lng], 12);
-      mapCity = state.city;
-    }
     layer.clearLayers();
     const pts = [];
     for (const r of res) {
       const provs = Object.keys(r.v.p);
       const m = L.circleMarker([r.v.lat, r.v.lng], {
-        radius: 7, weight: 2, color: "#fff", fillOpacity: 0.9,
-        fillColor: provs.length > 1 ? "#0b6e4f" : COLORS[provs[0]] || "#555",
+        radius: res.length > 1500 ? 4 : 7, weight: res.length > 1500 ? 1 : 2, color: provs.length > 1 ? "#111" : "#fff", fillOpacity: 1,
+        fillColor: provs.length > 1 ? "#d7ff00" : COLORS[provs[0]] || "#111",
       });
       m.bindPopup(() => venueItem(r));
       m.bindTooltip(r.v.n);
       layer.addLayer(m);
       pts.push([r.v.lat, r.v.lng]);
     }
-    // Zoom to the matches when they are few (e.g. one category for two people).
-    if (pts.length && pts.length <= 300) map.fitBounds(pts, { padding: [24, 24], maxZoom: 15 });
+    // Zoom to the matches whenever the result set changes (not on every name edit).
+    const sig = pts.length + ":" + (res[0] ? res[0].v.n : "");
+    if (pts.length && sig !== lastFit) map.fitBounds(pts, { padding: [24, 24], maxZoom: 15 });
+    else if (!pts.length && !lastFit) map.setView([51.2, 10.4], 6);
+    lastFit = sig;
   }
 
   function update(resetPaging = true) {
@@ -284,6 +261,7 @@
     return r.json();
   }).then((d) => {
     data = d;
+    cityNames = Object.fromEntries(d.cities.map((c) => [c.id, c.name]));
     state.people.forEach((p) => { p.passes = p.passes.filter((id) => passInfo(id)); });
     renderPeople();
     renderFilters();

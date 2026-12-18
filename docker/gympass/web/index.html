@@ -9,37 +9,40 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header class="top">
-  <h1>Gym pass overlap</h1>
-  <p class="lede">Add your membership and your friends' memberships. The list shows the studios where all of you can train, across Urban Sports Club, EGYM Wellpass, Wellhub and Epassi.</p>
+<header class="hero">
+  <div class="hero-inner">
+    <p class="kicker">Gym pass overlap</p>
+    <h1>Train<br>together.</h1>
+    <p class="lede">Add your fitness membership and your friends'. See every studio where all of you can get in, across Urban Sports Club, EGYM Wellpass, Wellhub and Epassi.</p>
+    <a class="cta" href="#start">Compare memberships</a>
+  </div>
 </header>
 
 <main>
-  <section class="controls" aria-label="Memberships and filters">
+  <section class="controls" id="start" aria-label="Memberships and filters">
+    <h2 class="section-title">Who's training?</h2>
     <div id="people"></div>
-    <button type="button" id="add-person" class="ghost">+ Add a friend</button>
+    <button type="button" id="add-person" class="pill outline wide">+ Add a friend</button>
 
+    <h2 class="section-title">Find a spot</h2>
     <div class="filters">
-      <label>City
-        <select id="city"></select>
-      </label>
       <label>Search
-        <input id="q" type="search" placeholder="Studio name or address" autocomplete="off">
+        <input id="q" type="search" placeholder="Studio, street or city" autocomplete="off">
       </label>
-      <fieldset id="cats"><legend>Category</legend></fieldset>
     </div>
-    <p class="share"><button type="button" id="share" class="ghost">Copy link to this comparison</button> <span id="share-msg" role="status"></span></p>
+    <p class="share"><button type="button" id="share" class="pill outline">Copy link to this comparison</button> <span id="share-msg" role="status"></span></p>
   </section>
 
   <section class="results" aria-live="polite">
     <div class="summary">
+      <p class="count-num" id="count-num">–</p>
       <h2 id="count">Loading studio data…</h2>
     </div>
     <div class="panes">
       <div id="map" aria-label="Map of matching studios (OpenStreetMap)"></div>
       <ol id="list"></ol>
     </div>
-    <button type="button" id="more" class="ghost" hidden>Show more</button>
+    <button type="button" id="more" class="pill dark wide" hidden>Show more</button>
   </section>
 </main>
 
@@ -53,10 +56,10 @@
   <div class="person">
     <div class="person-head">
       <input class="pname" aria-label="Name" maxlength="30">
-      <button type="button" class="remove-person ghost small" aria-label="Remove person">Remove</button>
+      <button type="button" class="remove-person link" aria-label="Remove person">Remove</button>
     </div>
     <ul class="passes"></ul>
-    <button type="button" class="add-pass ghost small">+ Add membership</button>
+    <button type="button" class="add-pass link">+ Add membership</button>
   </div>
 </template>
 

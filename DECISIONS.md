@@ -799,3 +799,9 @@ A security check of the public endpoint also showed no HSTS header. Grafana only
 - `gitops/apps/gympass/`: one Deployment that serves `/gympass` and **rescrapes monthly in a background thread** (`GYMPASS_REFRESH_HOURS=720`: when `studios.json` on the PVC is older than 30 days). Simon wants the scraping to run monthly in the cluster on its own. It's not a CronJob: the data volume is ReadWriteOnce, and a CronJob pod on another node would deadlock with Multi-Attach. RWO volume, so `maxSurge: 0` (see the simon-frey-com-main entry). On setup from 0 the empty volume triggers the first scrape at pod start (~10 min, page shows "being generated" until then).
 - Own Ingress for `simon-frey.com/gympass` → `gympass` service (longer prefix wins in Traefik). It bypasses nginx-cache, so the uncommitted local change to `configmap-nginx.yaml` is untouched; TLS uses the existing `simon-frey-com-tls` secret.
 - Terraform: variable `gympass_noirdoc_api_key` (value only in the gitignored `terraform.tfvars`) → secret `gympass-secrets` in `simon-frey-com`. The Deployment marks it optional; without the key, unclear pairs stay unmatched.
+
+**Follow-ups the same day (Simon):**
+- Map always visible (OpenStreetMap via Leaflet, tiles shown in greyscale so the markers stand out), above the list on mobile, next to it on wide screens; it zooms to the current results.
+- Bold sports look: black and white with a neon accent, heavy uppercase headlines, pill buttons, flat cards. System fonts only, no external assets.
+- No city and no category filter: the page always shows all 15 cities and all categories; the search box matches studio name, address and city.
+- App assets are cached for 5 minutes instead of a day, so a deploy shows up quickly; the Leaflet files under `vendor/` keep a day.

@@ -81,10 +81,11 @@ label > input, label > select { margin-top: 3px; color: var(--ink); text-transfo
   font-weight: 800; font-size: 0.9rem; cursor: pointer; transition: border-color .12s, background .12s;
 }
 .add-card:hover { border-color: var(--ink); background: var(--grey); }
-.toolbar { flex: 1 1 300px; display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
-.toolbar .search { flex: 1 1 200px; max-width: 420px; }
-.toolbar .pill { padding: 8px 16px; }
-#share-msg { font-size: 0.9rem; align-self: center; }
+.share-box { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.share-box .pill { padding: 6px 14px; font-size: 0.85rem; }
+#share-msg { font-size: 0.85rem; }
+.list-col .search { margin-bottom: 8px; }
+@media (min-width: 900px) { .list-col .search { position: sticky; top: 10px; z-index: 2; background: var(--paper); padding-bottom: 6px; margin-bottom: 2px; } }
 
 /* ---- filters ------------------------------------------------------------- */
 .filters { display: grid; gap: 16px; }

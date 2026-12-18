@@ -243,15 +243,20 @@
       mapCity = state.city;
     }
     layer.clearLayers();
+    const pts = [];
     for (const r of res) {
       const provs = Object.keys(r.v.p);
       const m = L.circleMarker([r.v.lat, r.v.lng], {
-        radius: 5, weight: 1, color: "#fff", fillOpacity: 0.85,
+        radius: 7, weight: 2, color: "#fff", fillOpacity: 0.9,
         fillColor: provs.length > 1 ? "#0b6e4f" : COLORS[provs[0]] || "#555",
       });
       m.bindPopup(() => venueItem(r));
+      m.bindTooltip(r.v.n);
       layer.addLayer(m);
+      pts.push([r.v.lat, r.v.lng]);
     }
+    // Zoom to the matches when they are few (e.g. one category for two people).
+    if (pts.length && pts.length <= 300) map.fitBounds(pts, { padding: [24, 24], maxZoom: 15 });
   }
 
   function update(resetPaging = true) {
@@ -260,11 +265,6 @@
   }
 
   // ---- boot ----------------------------------------------------------------------
-  document.querySelectorAll(".view-toggle button").forEach((b) => b.addEventListener("click", () => {
-    document.querySelectorAll(".view-toggle button").forEach((x) => x.classList.toggle("on", x === b));
-    $(".panes").dataset.view = b.dataset.view;
-    if (map) setTimeout(() => map.invalidateSize(), 0);
-  }));
   $("#more").addEventListener("click", () => { shown += PAGE; renderResults(false); });
   $("#add-person").addEventListener("click", () => {
     state.people.push({ name: "Friend " + state.people.length, passes: [] });

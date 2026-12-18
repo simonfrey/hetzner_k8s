@@ -3,7 +3,8 @@
 // #q=text&p=You:usc.classic,wellpass.wellpass;Anna:wellhub.gold
 (function () {
   const PAGE = 100;
-  const COLORS = { usc: "#111", wellpass: "#111", wellhub: "#111", epassi: "#111" };
+  const SHORT = { usc: "USC", wellpass: "Wellpass", wellhub: "Wellhub", epassi: "Epassi" };
+  const markers = new Map(); // venue -> Leaflet marker, for "show on map"
   let data = null;
   let state = { q: "", people: [{ name: "You", passes: [] }] };
   let shown = PAGE;
@@ -164,9 +165,11 @@
     const where = [v.a, v.a && v.a.includes(cityNames[v.c]) ? null : cityNames[v.c]].filter(Boolean).join(" · ");
     if (where) li.append(el("p", { class: "addr", text: where }));
     if (v.k) li.append(el("p", { class: "cats", text: v.k.map((k) => data.categories[k] || k).join(" · ") }));
-    if (people.length) {
+    // Only worth a line when someone has several memberships: then it says which one works.
+    const multi = people.map((p, i) => [p, access[i]]).filter(([p]) => p.passes.filter((id) => passInfo(id)).length > 1);
+    if (multi.length) {
       const who = el("ul", { class: "who" });
-      people.forEach((p, i) => who.append(el("li", null, el("b", { text: p.name + ": " }), access[i].map((a) => a.label).join(", "))));
+      multi.forEach(([p, acc]) => who.append(el("li", null, el("b", { text: p.name + " " }), "with " + acc.map((a) => a.label).join(", "))));
       li.append(who);
     }
     const badges = el("div", { class: "badges" });
@@ -175,15 +178,23 @@
       if (!p) continue;
       const low = p.plans.findIndex((_, i) => (e.m >> i) & 1);
       const plusOnly = prov === "wellpass" && e.m === 2;
-      let text = p.name;
+      let text = SHORT[prov] || p.name;
       if (prov === "usc" || prov === "wellhub") text += " " + p.plans[low].name + (low < p.plans.length - 1 ? "+" : "");
-      if (prov === "wellpass") text += plusOnly ? " (Plus1 only)" : (e.m & 2 ? " + Plus1" : "");
+      if (prov === "wellpass") text += plusOnly ? " Plus1 only" : (e.m & 2 ? " + Plus1" : "");
       const url = safeUrl(e.u);
-      const b = el(url ? "a" : "span", { class: "badge " + prov, text, title: e.n ? "Listed as: " + e.n : p.name });
+      const b = el(url ? "a" : "span", { class: "badge", text, title: (e.n ? "Listed as: " + e.n : p.name) + (url ? " (opens " + p.name + ")" : "") });
       if (url) { b.setAttribute("href", url); b.setAttribute("target", "_blank"); b.setAttribute("rel", "noopener"); }
       badges.append(b);
     }
     li.append(badges);
+    li.addEventListener("click", (ev) => {
+      if (ev.target.closest("a")) return;
+      const m = markers.get(v);
+      if (!m || !map) return;
+      map.flyTo(m.getLatLng(), Math.max(map.getZoom(), 15), { duration: 0.6 });
+      m.openPopup();
+      if (window.innerWidth < 900) document.getElementById("map").scrollIntoView({ behavior: "smooth", block: "start" });
+    });
     return li;
   }
 
@@ -199,7 +210,7 @@
 
     const list = $("#list");
     list.textContent = "";
-    if (!res.length) list.append(el("li", { class: "empty", text: "No studio matches. Try another category or a higher plan." }));
+    if (!res.length) list.append(el("li", { class: "empty", text: "No studio fits everyone. Try a higher plan, add a second membership, or clear the search." }));
     res.slice(0, shown).forEach((r) => list.append(venueItem(r)));
     $("#more").hidden = res.length <= shown;
     $("#more").textContent = `Show more (${(res.length - shown).toLocaleString()} left)`;
@@ -215,19 +226,25 @@
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
       }).addTo(map);
       layer = L.layerGroup().addTo(map);
+      const legend = L.control({ position: "bottomleft" });
+      legend.onAdd = () => el("div", { class: "legend" },
+        el("span", { class: "dot volt" }), "On several platforms", el("span", { class: "dot ink" }), "On one platform");
+      legend.addTo(map);
       // Keep the tiles filling the box when the layout changes size.
       if (window.ResizeObserver) new ResizeObserver(() => map.invalidateSize()).observe(document.getElementById("map"));
     }
     layer.clearLayers();
+    markers.clear();
     const pts = [];
     for (const r of res) {
       const provs = Object.keys(r.v.p);
       const m = L.circleMarker([r.v.lat, r.v.lng], {
         radius: res.length > 1500 ? 4 : 7, weight: res.length > 1500 ? 1 : 2, color: provs.length > 1 ? "#111" : "#fff", fillOpacity: 1,
-        fillColor: provs.length > 1 ? "#d7ff00" : COLORS[provs[0]] || "#111",
+        fillColor: provs.length > 1 ? "#d7ff00" : "#111",
       });
       m.bindPopup(() => venueItem(r));
       m.bindTooltip(r.v.n);
+      markers.set(r.v, m);
       layer.addLayer(m);
       pts.push([r.v.lat, r.v.lng]);
     }

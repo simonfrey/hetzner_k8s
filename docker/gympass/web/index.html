@@ -3,18 +3,26 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Gym pass overlap: where can we train together?</title>
-<meta name="description" content="Compare Urban Sports Club, EGYM Wellpass, Wellhub and Epassi memberships and find the studios you and your friends can all use.">
-<link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="style.css">
+<title>{{TITLE}}</title>
+<meta name="description" content="{{DESCRIPTION}}">
+<link rel="canonical" href="{{CANONICAL}}">
+<meta property="og:type" content="website">
+<meta property="og:title" content="{{TITLE}}">
+<meta property="og:description" content="{{DESCRIPTION}}">
+<meta property="og:url" content="{{CANONICAL}}">
+<meta name="twitter:card" content="summary">
+<link rel="sitemap" type="application/xml" href="/gympass/sitemap.xml">
+<link rel="stylesheet" href="/gympass/vendor/leaflet.css">
+<link rel="stylesheet" href="/gympass/style.css">
+<script type="application/ld+json">{{JSONLD}}</script>
 </head>
-<body>
+<body data-preset="{{PRESET}}" data-q="{{QUERY}}">
 
 <main>
   <section class="controls" id="start" aria-label="Who is training">
     <div class="controls-head">
-      <h1 class="brand">Gym pass overlap</h1>
-      <p class="intro">Add your memberships and your friends'. See every studio where all of you can train: Urban Sports Club, EGYM Wellpass, Wellhub, Epassi.</p>
+      <a class="brand" href="/gympass/">Gym pass overlap</a>
+      <div class="intro"><h1>{{HEADING}}</h1> <span>{{INTRO}}</span></div>
       <div class="share-box"><span id="share-msg" role="status"></span><button type="button" id="share" class="pill outline">Copy link to comparison</button></div>
     </div>
     <div class="people-row">
@@ -39,9 +47,11 @@
       </div>
     </div>
   </section>
+  {{SEO}}
 </main>
 
 <footer>
+  {{FOOTER_LINKS}}
   <p id="sources"></p>
   <p>Data comes from the providers' public studio finders and is updated monthly. Studios are matched across providers automatically, partly by an LLM, so check the provider's own app before you go. Not affiliated with any provider. Wellpass, Wellhub and Epassi are only available through employers; the plan your employer booked decides which studios you get.</p>
   <p><a href="/">simon-frey.com</a></p>
@@ -53,12 +63,11 @@
       <input class="pname" aria-label="Name" maxlength="30">
       <button type="button" class="remove-person link" aria-label="Remove person">Remove</button>
     </div>
-    <ul class="passes"></ul>
-    <button type="button" class="add-pass link">+ Add membership</button>
+    <div class="pass"></div>
   </div>
 </template>
 
-<script src="vendor/leaflet.js"></script>
-<script src="app.js"></script>
+<script src="/gympass/vendor/leaflet.js"></script>
+<script src="/gympass/app.js"></script>
 </body>
 </html>

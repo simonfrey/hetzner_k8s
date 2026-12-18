@@ -28,15 +28,19 @@
   function readHash() {
     const h = new URLSearchParams(location.hash.slice(1));
     state.q = h.get("q") || "";
-    if (h.get("p")) {
-      state.people = h.get("p").split(";").map((chunk, i) => {
+    // URL hash > page preset (comparison pages) > last visit.
+    const preset = document.body.dataset.preset || "";
+    if (!h.get("q") && document.body.dataset.q && !h.get("p")) state.q = document.body.dataset.q;
+    const p = h.get("p") || preset;
+    if (p) {
+      state.people = p.split(";").map((chunk, i) => {
         const [name, passes] = chunk.includes(":") ? chunk.split(":") : [chunk, ""];
-        return { name: name || (i ? "Friend " + i : "You"), passes: (passes || "").split(",").filter(Boolean) };
+        return { name: name || (i ? "Friend " + i : "You"), passes: (passes || "").split(",").filter(Boolean).slice(0, 1) };
       });
     } else {
       try {
         const saved = JSON.parse(localStorage.getItem("gympass-people") || "null");
-        if (Array.isArray(saved) && saved.length) state.people = saved;
+        if (Array.isArray(saved) && saved.length) state.people = saved.map((p) => ({ ...p, passes: (p.passes || []).slice(0, 1) }));
       } catch (e) { /* ignore */ }
     }
   }
@@ -99,31 +103,11 @@
       const rm = node.querySelector(".remove-person");
       if (pi === 0) rm.remove();
       else rm.addEventListener("click", () => { state.people.splice(pi, 1); renderPeople(); update(); });
-      const ul = node.querySelector(".passes");
-      const passes = person.passes.length ? person.passes : [""];
-      passes.forEach((id, i) => {
-        const sel = passSelect(id);
-        sel.addEventListener("change", () => {
-          if (person.passes.length === 0) person.passes.push(sel.value);
-          else person.passes[i] = sel.value;
-          person.passes = person.passes.filter(Boolean);
-          renderPeople(); update();
-        });
-        const li = el("li", null, sel);
-        if (person.passes.length > 1) {
-          const x = el("button", { type: "button", class: "icon-btn", "aria-label": "Remove membership", text: "×" });
-          x.addEventListener("click", () => { person.passes.splice(i, 1); renderPeople(); update(); });
-          li.append(x);
-        }
-        ul.append(li);
-      });
-      node.querySelector(".add-pass").addEventListener("click", () => {
-        if (!person.passes.length) return ul.querySelector("select").focus();
-        person.passes.push("");
-        renderPeople();
-        const sels = $("#people").querySelectorAll(".person")[pi].querySelectorAll("select");
-        sels[sels.length - 1].focus();
-      });
+      // One membership per person.
+      const sel = passSelect(person.passes[0] || "");
+      sel.setAttribute("aria-label", "Membership of " + person.name);
+      sel.addEventListener("change", () => { person.passes = sel.value ? [sel.value] : []; update(); });
+      node.querySelector(".pass").append(sel);
       box.append(node);
     });
   }
@@ -165,13 +149,6 @@
     const where = [v.a, v.a && v.a.includes(cityNames[v.c]) ? null : cityNames[v.c]].filter(Boolean).join(" · ");
     if (where) li.append(el("p", { class: "addr", text: where }));
     if (v.k) li.append(el("p", { class: "cats", text: v.k.map((k) => data.categories[k] || k).join(" · ") }));
-    // Only worth a line when someone has several memberships: then it says which one works.
-    const multi = people.map((p, i) => [p, access[i]]).filter(([p]) => p.passes.filter((id) => passInfo(id)).length > 1);
-    if (multi.length) {
-      const who = el("ul", { class: "who" });
-      multi.forEach(([p, acc]) => who.append(el("li", null, el("b", { text: p.name + " " }), "with " + acc.map((a) => a.label).join(", "))));
-      li.append(who);
-    }
     const badges = el("div", { class: "badges" });
     for (const [prov, e] of Object.entries(v.p)) {
       const p = data.providers[prov];
@@ -250,7 +227,14 @@
     }
     // Zoom to the matches whenever the result set changes (not on every name edit).
     const sig = pts.length + ":" + (res[0] ? res[0].v.n : "");
-    if (pts.length && sig !== lastFit) map.fitBounds(pts, { padding: [24, 24], maxZoom: 15 });
+    if (pts.length && sig !== lastFit) {
+      // Mostly one city (a city page or a search for it): zoom to that city, ignore outliers.
+      const byCity = {};
+      res.forEach((r) => { byCity[r.v.c] = (byCity[r.v.c] || 0) + 1; });
+      const [top, n] = Object.entries(byCity).sort((a, b) => b[1] - a[1])[0];
+      const fit = n >= 0.8 * res.length ? res.filter((r) => r.v.c === top).map((r) => [r.v.lat, r.v.lng]) : pts;
+      map.fitBounds(fit, { padding: [24, 24], maxZoom: 15 });
+    }
     else if (!pts.length && !lastFit) map.setView([51.2, 10.4], 6);
     lastFit = sig;
   }
@@ -275,7 +259,7 @@
   });
 
   readHash();
-  fetch("studios.json").then((r) => {
+  fetch("/gympass/studios.json").then((r) => {
     if (!r.ok) throw new Error(r.status === 503 ? "The studio data is being generated. Try again in an hour." : "Could not load studio data.");
     return r.json();
   }).then((d) => {

@@ -4,6 +4,10 @@ metadata:
   name: simon-frey-com-main
 spec:
   replicas: 1
+  # links-cache is a ReadWriteOnce Hetzner volume: a rolling update deadlocks
+  # when the new pod lands on another node (Multi-Attach error).
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: simon-frey-com-main

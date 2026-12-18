@@ -4,10 +4,15 @@ metadata:
   name: simon-frey-com-main
 spec:
   replicas: 1
-  # links-cache is a ReadWriteOnce Hetzner volume: a rolling update deadlocks
-  # when the new pod lands on another node (Multi-Attach error).
+  # links-cache is a ReadWriteOnce Hetzner volume: a surge pod on another node
+  # deadlocks with a Multi-Attach error, so stop the old pod first. Same effect
+  # as Recreate, but switching an existing Deployment to Recreate fails under
+  # ArgoCD server-side apply (leftover spec.strategy.rollingUpdate defaults).
   strategy:
-    type: Recreate
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
   selector:
     matchLabels:
       app: simon-frey-com-main

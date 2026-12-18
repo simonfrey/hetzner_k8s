@@ -127,6 +127,9 @@ metadata:
   namespace: argocd
   annotations:
     argocd.argoproj.io/sync-wave: "3"
+    # Server-side diff kept reporting "Synced" after the pod template annotation
+    # changed (dry-run apply showed the change), so the rollout never happened.
+    argocd.argoproj.io/compare-options: ServerSideDiff=false
   finalizers:
     - resources-finalizer.argocd.argoproj.io
 spec:

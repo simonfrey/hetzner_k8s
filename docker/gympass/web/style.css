@@ -52,18 +52,13 @@ legend { font-size: 0.85rem; color: var(--muted); margin-bottom: 4px; }
 
 .summary { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .summary h2 { font-size: 1.15rem; margin: 0; }
-.view-toggle button { background: transparent; color: var(--accent); }
-.view-toggle button.on { background: var(--accent); color: #fff; }
-.panes { margin-top: 12px; }
-.panes[data-view="list"] #map { display: none; }
-.panes[data-view="map"] #list { display: none; }
+.panes { margin-top: 12px; display: grid; gap: 12px; }
 @media (min-width: 1200px) {
-  .view-toggle { display: none; }
-  .panes, .panes[data-view] { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-  .panes[data-view] #map, .panes[data-view] #list { display: block; }
-  #map { position: sticky; top: 12px; }
+  .panes { grid-template-columns: 1fr 1fr; align-items: start; }
+  #list { order: 1; }
+  #map { order: 2; position: sticky; top: 12px; height: 80vh; }
 }
-#map { height: 70vh; min-height: 360px; border-radius: 12px; border: 1px solid var(--line); }
+#map { height: 55vh; min-height: 320px; border-radius: 12px; border: 1px solid var(--line); }
 #list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .venue { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
 .venue h3 { margin: 0; font-size: 1rem; }

@@ -34,14 +34,10 @@
   <section class="results" aria-live="polite">
     <div class="summary">
       <h2 id="count">Loading studio data…</h2>
-      <div class="view-toggle" role="tablist">
-        <button type="button" data-view="list" class="on">List</button>
-        <button type="button" data-view="map">Map</button>
-      </div>
     </div>
-    <div class="panes" data-view="list">
+    <div class="panes">
+      <div id="map" aria-label="Map of matching studios (OpenStreetMap)"></div>
       <ol id="list"></ol>
-      <div id="map" aria-label="Map of matching studios"></div>
     </div>
     <button type="button" id="more" class="ghost" hidden>Show more</button>
   </section>

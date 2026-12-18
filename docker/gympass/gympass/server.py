@@ -3,15 +3,17 @@
 /gympass/            -> web/index.html (and the other files in web/)
 /gympass/studios.json -> <data dir>/studios.json (gzip version when the client accepts it)
 /gympass/healthz     -> 200
+/gympass/sitemap.xml and the comparison pages -> rendered by seo.py
 """
 import logging
 import mimetypes
 import os
+import re
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import llm, pipeline
+from . import llm, pipeline, seo
 from .util import read_json
 
 log = logging.getLogger("gympass.server")
@@ -21,6 +23,35 @@ PREFIX = "/gympass"
 class Handler(BaseHTTPRequestHandler):
     web_dir = ""
     data_dir = ""
+    _site = None
+    _site_key = None
+    _site_lock = threading.Lock()
+
+    def site(self):
+        """seo.Site for the current studios.json and template; None while there is no data yet."""
+        data = os.path.join(self.data_dir, "studios.json")
+        tpl = os.path.join(self.web_dir, "index.html")
+        try:
+            key = (os.path.getmtime(data), os.path.getmtime(tpl))
+        except OSError:
+            return None
+        with Handler._site_lock:
+            if Handler._site_key != key:
+                with open(tpl, encoding="utf-8") as f:
+                    template = f.read()
+                Handler._site = seo.Site(read_json(data), template)
+                Handler._site_key = key
+            return Handler._site
+
+    def _html(self, status, body, ctype="text/html; charset=utf-8"):
+        raw = body.encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Cache-Control", "public, max-age=300")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(raw)
 
     def log_message(self, fmt, *args):  # quieter than the default stderr access log
         pass
@@ -65,7 +96,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if not path.startswith(PREFIX + "/"):
             return self._error(404, "not found")
-        rel = path[len(PREFIX) + 1:] or "index.html"
+        rel = path[len(PREFIX) + 1:]
         if rel == "healthz":
             return self._error(200, "ok")
         if rel == "studios.json":
@@ -73,6 +104,8 @@ class Handler(BaseHTTPRequestHandler):
             if not os.path.exists(p):
                 return self._error(503, "data is being generated, try again in an hour")
             return self._send(p, "application/json", "public, max-age=3600", gz_path=p + ".gz")
+        if rel == "sitemap.xml" or rel == "" or "." not in rel.rsplit("/", 1)[-1]:
+            return self._page(rel)
         full = os.path.realpath(os.path.join(self.web_dir, rel))
         if not full.startswith(os.path.realpath(self.web_dir) + os.sep) or not os.path.isfile(full):
             return self._error(404, "not found")
@@ -83,6 +116,28 @@ class Handler(BaseHTTPRequestHandler):
         self._send(full, ctype, cache)
 
     do_HEAD = do_GET
+
+    def _page(self, rel):
+        if rel != "sitemap.xml" and not re.fullmatch(r"[a-z0-9-]+(/[a-z0-9-]+)*/?|", rel):
+            return self._error(404, "not found")
+        site = self.site()
+        if site is None and rel == "":
+            # First start, no data yet: the overview still renders, the app shows the 503 of studios.json.
+            with open(os.path.join(self.web_dir, "index.html"), encoding="utf-8") as f:
+                site = seo.Site({"providers": {}, "cities": [], "categories": {}, "venues": []}, f.read())
+        if site is None:
+            return self._error(503, "data is being generated, try again in an hour")
+        if rel == "sitemap.xml":
+            return self._html(200, site.sitemap(), "application/xml; charset=utf-8")
+        if rel and not rel.endswith("/"):
+            self.send_response(301)
+            self.send_header("Location", f"{PREFIX}/{rel}/")
+            self.end_headers()
+            return
+        page = site.render(rel)
+        if page is None:
+            return self._error(404, "not found")
+        self._html(*page)
 
 
 def refresher(data_dir, interval_s):

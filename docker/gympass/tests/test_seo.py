@@ -23,6 +23,7 @@ DOC = {
 
 class SeoTest(unittest.TestCase):
     def setUp(self):
+        seo.MIN_CITY = 1
         self.site = seo.Site(DOC, TPL)
 
     def test_pairs_and_counts(self):
@@ -33,7 +34,7 @@ class SeoTest(unittest.TestCase):
     def test_city_page_escapes_and_presets(self):
         status, html = self.site.render("urban-sports-club-classic-vs-egym-wellpass/berlin/")
         self.assertEqual(status, 200)
-        self.assertIn("A &lt;Gym&gt;", html)
+        self.assertIn("Yes: 1 studio in Berlin accepts both", html)
         self.assertIn('data-preset="You:usc.classic;Friend:wellpass.wellpass"', html)
         self.assertIn("/gympass/urban-sports-club-classic-vs-egym-wellpass/berlin/", html)
         self.assertNotIn("{{", html)

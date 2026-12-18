@@ -17,6 +17,7 @@ from html import escape
 from itertools import combinations
 
 BASE_URL = os.environ.get("GYMPASS_BASE_URL", "https://simon-frey.com/gympass")
+MIN_CITY = 10  # fewer shared studios in a city: no page of its own (would be thin)
 SITE_NAME = "Gym pass overlap"
 
 PROVIDER_TEXT = {
@@ -64,8 +65,9 @@ class Site:
             if not venues:
                 continue
             slug = f'{a["slug"]}-vs-{b["slug"]}'
-            self.pairs[slug] = {"a": a, "b": b, "slug": slug, "venues": venues,
-                                "by_city": Counter(v["c"] for v in venues)}
+            by_city = Counter(v["c"] for v in venues)
+            self.pairs[slug] = {"a": a, "b": b, "slug": slug, "venues": venues, "by_city": by_city,
+                                "city_pages": [c for c, k in by_city.most_common() if k >= MIN_CITY]}
 
     @staticmethod
     def _has(v, p):
@@ -84,7 +86,7 @@ class Site:
         if len(parts) == 1:
             return 200, self._pair(pair)
         city = self.cities.get(parts[1])
-        if not city or not pair["by_city"].get(city["id"]):
+        if not city or city["id"] not in pair["city_pages"]:
             return None
         return 200, self._pair(pair, city)
 
@@ -92,7 +94,7 @@ class Site:
         urls = [f"{BASE_URL}/"]
         for slug, pair in sorted(self.pairs.items()):
             urls.append(f"{BASE_URL}/{slug}/")
-            urls += [f"{BASE_URL}/{slug}/{cid}/" for cid in sorted(pair["by_city"])]
+            urls += [f"{BASE_URL}/{slug}/{cid}/" for cid in sorted(pair["city_pages"])]
         body = "".join(f"<url><loc>{escape(u)}</loc><lastmod>{self.updated}</lastmod></url>" for u in urls)
         return ('<?xml version="1.0" encoding="UTF-8"?>\n'
                 f'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{body}</urlset>\n')
@@ -100,10 +102,19 @@ class Site:
     def _footer_links(self):
         if not self.pairs:
             return ""
-        items = "".join(
+        pairs = sorted(self.pairs.values(), key=lambda p: (p["a"]["label"], p["b"]["label"]))
+        compare = "".join(
             f'<li><a href="/gympass/{p["slug"]}/">{escape(p["a"]["label"])} vs {escape(p["b"]["label"])}</a></li>'
-            for p in sorted(self.pairs.values(), key=lambda p: (p["a"]["label"], p["b"]["label"])))
-        return f'<nav class="compare-links" aria-label="Compare memberships"><h2>Compare memberships</h2><ul>{items}</ul></nav>'
+            for p in pairs)
+        # The same pages, worded the way people ask: the employer pass is usually "mine",
+        # the self-booked Urban Sports Club the friend's (and the other way round for USC pairs).
+        friend = "".join(
+            f'<li><a href="/gympass/{p["slug"]}/">I have {escape(p["b"]["label"])}, my friend has '
+            f'{escape(p["a"]["label"])}: where can we train?</a></li>' for p in pairs)
+        return ('<div class="footer-links">'
+                f'<nav class="compare-links" aria-label="Train with a friend"><h2>Train with a friend</h2><ul>{friend}</ul></nav>'
+                f'<nav class="compare-links" aria-label="Compare memberships"><h2>Compare memberships</h2><ul>{compare}</ul></nav>'
+                "</div>")
 
     def _page(self, *, title, description, canonical, heading, intro, preset, query, seo_html, jsonld):
         t = self.template
@@ -128,28 +139,103 @@ class Site:
                 "description": description, "applicationCategory": "SportsApplication", "operatingSystem": "Any",
                 "offers": {"@type": "Offer", "price": "0", "priceCurrency": "EUR"}, "dateModified": self.updated}
 
+    # ---- helpers for the text -----------------------------------------------
+    def _count(self, p, city=None):
+        return sum(1 for v in self.doc["venues"] if self._has(v, p) and (not city or v["c"] == city))
+
+    def _upgrade(self, pair, city=None):
+        """(label, extra studios) for the next higher plan of either side, if that adds studios."""
+        out = []
+        for side, other in (("a", "b"), ("b", "a")):
+            p = pair[side]
+            higher = next((q for q in self.passes if q["prov"] == p["prov"] and q["idx"] == p["idx"] + 1), None)
+            if not higher:
+                continue
+            n = sum(1 for v in self.doc["venues"] if self._has(v, higher) and self._has(v, pair[other])
+                    and (not city or v["c"] == city))
+            base = sum(1 for v in pair["venues"] if not city or v["c"] == city)
+            if n > base:
+                out.append((p["label"], higher["label"], n - base))
+        return out
+
+    @staticmethod
+    def _pct(part, whole):
+        return f"{round(100 * part / whole)}%" if whole else "0%"
+
+    def _facts(self, items):
+        return '<dl class="facts">' + "".join(
+            f"<div><dt>{escape(k)}</dt><dd>{escape(v)}</dd></div>" for k, v in items) + "</dl>"
+
+    def _faq(self, provs):
+        qa = [("Do we need the same membership to train together?",
+               "No. Every platform pays the studio for your check-in, so two people with different memberships "
+               "can visit the same studio as long as it is on both lists. Studios can limit visits per platform, "
+               "and some courses must be booked in the app of your own platform.")]
+        if "wellpass" in provs or "epassi" in provs or "wellhub" in provs:
+            qa.append(("Can I get Wellpass, Wellhub or Epassi privately?",
+                       "No, these three are only available through an employer that booked them. "
+                       "Urban Sports Club is the one you can sign up for yourself."))
+        if "usc" in provs:
+            qa.append(("Which Urban Sports Club plan do I need?",
+                       "The plans build on each other: Classic includes all Essential studios, Premium all Classic "
+                       "studios, Max everything. Pick the plan in the tool above to see what you share."))
+        qa.append(("How current is this?",
+                   f"The studio lists are loaded from the providers' public studio finders every month (last "
+                   f"update {self.updated or 'in progress'}). Studios listed under different names are matched "
+                   "automatically, so check the app before you go."))
+        return '<div class="faq"><h3>Questions</h3>' + "".join(
+            f"<details><summary>{escape(q)}</summary><p>{escape(a)}</p></details>" for q, a in qa) + "</div>"
+
+    def _city_chips(self, pair, current=None):
+        links = []
+        for cid in pair["city_pages"]:
+            name = escape(self.cities[cid]["name"])
+            k = pair["by_city"][cid]
+            if cid == current:
+                links.append(f'<li><span aria-current="page">{name} <small>{k}</small></span></li>')
+            else:
+                links.append(f'<li><a href="/gympass/{pair["slug"]}/{cid}/">{name} <small>{k}</small></a></li>')
+        return '<ul class="chips">' + "".join(links) + "</ul>" if links else ""
+
+    # ---- overview -------------------------------------------------------------
     def _overview(self):
         n = len(self.doc["venues"])
         provs = [p["name"] for p in self.doc["providers"].values()]
         names = (", ".join(provs[:-1]) + " and " + provs[-1] if len(provs) > 1 else "".join(provs)) or "all platforms"
-        desc = (f"Compare fitness memberships with your friends: {n:,} studios from {names} in "
-                f"{len(self.cities)} German cities. See where all of you can train together.")
-        blurbs = "".join(f"<p>{escape(PROVIDER_TEXT[k])}</p>" for k in self.doc["providers"] if k in PROVIDER_TEXT)
-        cities = ", ".join(c["name"] for c in self.doc["cities"])
-        seo = (f'<section class="seo"><h2>Find studios you can use together</h2>'
-               f"<p>You have Urban Sports Club, your friend gets EGYM Wellpass from work, and someone else has Epassi? "
-               f"This tool puts the studio lists of the platforms side by side and shows the studios where every one "
-               f"of you can check in. It covers {cities}.</p>{blurbs}"
-               f"<p>The studio lists come from the providers' public studio finders and are updated monthly "
-               f"(last update {self.updated or 'in progress'}). Studios that appear on several platforms under slightly different "
-               f"names are matched automatically.</p></section>")
-        return self._page(title=f"{SITE_NAME}: which gyms accept Urban Sports Club, Wellpass and Epassi?",
+        multi = sum(1 for v in self.doc["venues"] if len(v["p"]) > 1)
+        desc = (f"You have Urban Sports Club, your friend gets Wellpass from work? See the {n:,} studios of {names} "
+                f"on one map and find where you can train together.")
+        # matrix: shared studios for every pair
+        labels = [p for p in self.passes if any(p in (q["a"], q["b"]) for q in self.pairs.values())]
+        head = "".join(f"<th scope=\"col\">{escape(p['label'])}</th>" for p in labels)
+        rows = []
+        for a in labels:
+            cells = []
+            for b in labels:
+                pair = self.pairs.get(f'{a["slug"]}-vs-{b["slug"]}') or self.pairs.get(f'{b["slug"]}-vs-{a["slug"]}')
+                cells.append(f'<td><a href="/gympass/{pair["slug"]}/">{len(pair["venues"]):,}</a></td>' if pair
+                             else "<td>–</td>")
+            rows.append(f"<tr><th scope=\"row\">{escape(a['label'])}</th>{''.join(cells)}</tr>")
+        matrix = (f'<div class="matrix-wrap"><table class="matrix"><caption>Studios that accept both memberships '
+                  f'(click a number)</caption><thead><tr><td></td>{head}</tr></thead><tbody>{"".join(rows)}</tbody>'
+                  f"</table></div>") if labels else ""
+        facts = self._facts([("Studios", f"{n:,}"), ("On several platforms", f"{multi:,}"),
+                             ("Cities", str(len(self.cities))), ("Updated", self.updated or "in progress")])
+        seo = (f'<section class="seo"><div class="seo-main"><h2>Where can we train together?</h2>'
+               f"<p>Gym memberships in Germany are split across platforms: Urban Sports Club you book yourself, "
+               f"EGYM Wellpass, Wellhub and Epassi come from your employer. Friends and colleagues often end up on "
+               f"different ones. This tool matches the studio lists of all platforms, so you see the studios where "
+               f"everyone in your group can check in.</p>{facts}{matrix}</div>"
+               f'<div class="seo-side">{self._faq(set(self.doc["providers"]))}</div></section>')
+        return self._page(title="Urban Sports Club, Wellpass, Wellhub, Epassi: find gyms you can share",
                           description=desc, canonical=f"{BASE_URL}/", heading=SITE_NAME,
-                          intro="Add your memberships and your friends'. See every studio where all of you can train.",
+                          intro="Pick your membership and your friends'. See every studio where all of you can train.",
                           preset="", query="", seo_html=seo, jsonld=self._jsonld(SITE_NAME, desc, f"{BASE_URL}/"))
 
+    # ---- one comparison (optionally one city) -----------------------------------
     def _pair(self, pair, city=None):
         a, b = pair["a"]["label"], pair["b"]["label"]
+        cid = city["id"] if city else None
         venues = pair["venues"]
         if city:  # same rule as the app's search box, which the page fills with the city name
             q = city["name"].lower()
@@ -157,46 +243,41 @@ class Site:
                 [v["n"], v.get("a") or "", self.cities.get(v["c"], {}).get("name", "")]
                 + [e.get("n") or "" for e in v["p"].values()]).lower()]
         n = len(venues)
+        na, nb = self._count(pair["a"], cid), self._count(pair["b"], cid)
         where = f" in {city['name']}" if city else ""
-        cats = Counter(k for v in venues for k in v.get("k", []))
         cat_names = self.doc["categories"]
-        top_cats = ", ".join(f"{cat_names.get(k, k).lower()} ({c})" for k, c in cats.most_common(4))
-        url = f"{BASE_URL}/{pair['slug']}/" + (f"{city['id']}/" if city else "")
-        if city:
-            desc = (f"{n:,} studios in {city['name']} accept both {a} and {b}"
-                    + (f", most of them {cat_names.get(cats.most_common(1)[0][0], '').lower()}" if cats else "")
-                    + ". Map, list and links to the providers, updated monthly.")
-        else:
-            top = ", ".join(f"{self.cities[c]['name']} ({k})" for c, k in pair["by_city"].most_common(3))
-            desc = (f"Which gyms accept both {a} and {b}? {n:,} studios in {len(pair['by_city'])} German cities, "
-                    f"e.g. {top}. Map and list, updated monthly.")
-        title = f"{a} vs {b}{where}: {n:,} studios you can both use"
+        cats = Counter(k for v in venues for k in v.get("k", []))
+        top_cats = [cat_names.get(k, k) for k, _ in cats.most_common(3)]
+        url = f"{BASE_URL}/{pair['slug']}/" + (f"{cid}/" if city else "")
 
-        blurbs = "".join(f"<p>{escape(PROVIDER_TEXT[p['prov']])}</p>"
-                         for p in (pair["a"], pair["b"]) if p["prov"] in PROVIDER_TEXT)
-        parts = [f'<section class="seo"><h2>Where can {escape(a)} and {escape(b)} members train together{escape(where)}?</h2>',
-                 f"<p>{n:,} studios{escape(where)} accept both {escape(a)} and {escape(b)}."
-                 + (f" The most common types are {escape(top_cats)}." if top_cats else "")
-                 + " Add more memberships or friends in the tool above to narrow it down.</p>", blurbs]
-        if not city:
-            items = "".join(
-                f'<li><a href="/gympass/{pair["slug"]}/{cid}/">{escape(a)} and {escape(b)} in '
-                f'{escape(self.cities[cid]["name"])}</a>: {k} studios</li>'
-                for cid, k in pair["by_city"].most_common())
-            parts.append(f"<h3>Shared studios by city</h3><ul>{items}</ul>")
+        answer = (f"Yes: {n:,} studio{'' if n == 1 else 's'}{where} {'accepts' if n == 1 else 'accept'} both {a} and {b}. That is {self._pct(n, na)} of the "
+                  f"{na:,} {a} studios{where} and {self._pct(n, nb)} of the {nb:,} {b} studios.")
+        if top_cats:
+            answer += f" Most of them offer {', '.join(c.lower() for c in top_cats[:-1])}" + \
+                      (f" or {top_cats[-1].lower()}." if len(top_cats) > 1 else f"{top_cats[0].lower()}.")
+        tips = "".join(f"<p>Tip: with {escape(hi)} instead of {escape(lo)} you would share {k:,} more studios"
+                       f"{escape(where)}.</p>" for lo, hi, k in self._upgrade(pair, cid))
+        if city:
+            facts = self._facts([("Shared studios", f"{n:,}"), (f"of {a}", self._pct(n, na)),
+                                 (f"of {b}", self._pct(n, nb)), ("Updated", self.updated)])
+            desc = (f"{n:,} studios in {city['name']} accept both {a} and {b}"
+                    + (f", mostly {top_cats[0].lower()}" if top_cats else "") + ". See them on a map, updated monthly.")
+            more = (f'<h3>Other cities</h3>{self._city_chips(pair, cid)}'
+                    f'<p><a href="/gympass/{pair["slug"]}/">{escape(a)} vs {escape(b)}: all cities</a></p>')
         else:
-            rows = sorted(venues, key=lambda v: (-len(v["p"]), v["n"].lower()))[:60]
-            items = "".join(f"<li><strong>{escape(v['n'])}</strong>" + (f", {escape(v['a'])}" if v.get("a") else "") + "</li>"
-                            for v in rows)
-            more = f"<p>…and {n - len(rows)} more in the list above.</p>" if n > len(rows) else ""
-            parts.append(f"<h3>Studios in {escape(city['name'])} for {escape(a)} and {escape(b)}</h3>"
-                         f"<ul class=\"studio-names\">{items}</ul>{more}"
-                         f'<p><a href="/gympass/{pair["slug"]}/">{escape(a)} vs {escape(b)} in all cities</a></p>')
-        parts.append(f"<p>Data from the providers' public studio finders, updated monthly (last update {self.updated}). "
-                     "Studios listed on several platforms are matched automatically; check the provider's app "
-                     "before you go.</p></section>")
-        preset = f'You:{pair["a"]["id"]};Friend:{pair["b"]["id"]}'
+            top = pair["by_city"].most_common(1)[0]
+            facts = self._facts([("Shared studios", f"{n:,}"), (f"of {a}", self._pct(n, na)),
+                                 (f"of {b}", self._pct(n, nb)),
+                                 ("Most in", f"{self.cities[top[0]]['name']} ({top[1]})")])
+            desc = (f"Can {a} and {b} members train together? Yes, in {n:,} studios, most of them in "
+                    f"{self.cities[top[0]]['name']}. See them on a map, updated monthly.")
+            more = f"<h3>By city</h3>{self._city_chips(pair)}"
+        seo = (f'<section class="seo"><div class="seo-main">'
+               f"<h2>Can {escape(a)} and {escape(b)} members train together{escape(where)}?</h2>"
+               f"<p>{escape(answer)}</p>{tips}{facts}{more}</div>"
+               f'<div class="seo-side">{self._faq({pair["a"]["prov"], pair["b"]["prov"]})}</div></section>')
+        title = f"{a} vs {b}{where}: {n:,} shared studios"
         return self._page(title=title, description=desc, canonical=url, heading=f"{a} vs {b}{where}",
                           intro=f"{n:,} studios{where} accept both. Change the memberships to compare your own.",
-                          preset=preset, query=city["name"] if city else "", seo_html="".join(parts),
-                          jsonld=self._jsonld(title, desc, url))
+                          preset=f'You:{pair["a"]["id"]};Friend:{pair["b"]["id"]}',
+                          query=city["name"] if city else "", seo_html=seo, jsonld=self._jsonld(title, desc, url))

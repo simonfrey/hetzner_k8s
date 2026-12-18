@@ -11,7 +11,8 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import pipeline
+from . import llm, pipeline
+from .util import read_json
 
 log = logging.getLogger("gympass.server")
 PREFIX = "/gympass"
@@ -86,6 +87,15 @@ class Handler(BaseHTTPRequestHandler):
 
 def refresher(data_dir, interval_s):
     """Rebuild when studios.json is missing or older than interval_s."""
+    # Matching only (no scrape) when the last build left pairs for the LLM
+    # unasked, e.g. because the API key secret was created after the first run.
+    doc = read_json(os.path.join(data_dir, "studios.json"))
+    if doc and (doc.get("stats") or {}).get("llm_pending") and llm.enabled():
+        log.info("re-matching: %d pairs were not asked yet", doc["stats"]["llm_pending"])
+        try:
+            pipeline.build(data_dir)
+        except Exception:  # noqa: BLE001
+            log.exception("re-matching failed")
     while True:
         p = os.path.join(data_dir, "studios.json")
         age = time.time() - os.path.getmtime(p) if os.path.exists(p) else None

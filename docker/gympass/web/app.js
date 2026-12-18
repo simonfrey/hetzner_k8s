@@ -215,6 +215,8 @@
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
       }).addTo(map);
       layer = L.layerGroup().addTo(map);
+      // Keep the tiles filling the box when the layout changes size.
+      if (window.ResizeObserver) new ResizeObserver(() => map.invalidateSize()).observe(document.getElementById("map"));
     }
     layer.clearLayers();
     const pts = [];

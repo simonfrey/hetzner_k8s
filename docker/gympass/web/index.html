@@ -11,20 +11,22 @@
 <body>
 
 <main>
-  <section class="controls" id="start" aria-label="Memberships and filters">
-    <h1 class="brand">Gym pass overlap</h1>
-    <p class="intro">Add your memberships and your friends'. See every studio where all of you can train: Urban Sports Club, EGYM Wellpass, Wellhub, Epassi.</p>
-    <h2 class="section-title">Who's training?</h2>
-    <div id="people"></div>
-    <button type="button" id="add-person" class="pill outline wide">+ Add a friend</button>
-
-    <h2 class="section-title">Find a spot</h2>
-    <div class="filters">
-      <label>Search
-        <input id="q" type="search" placeholder="Studio, street or city" autocomplete="off">
-      </label>
+  <section class="controls" id="start" aria-label="Who is training">
+    <div class="controls-head">
+      <h1 class="brand">Gym pass overlap</h1>
+      <p class="intro">Add your memberships and your friends'. See every studio where all of you can train: Urban Sports Club, EGYM Wellpass, Wellhub, Epassi.</p>
     </div>
-    <p class="share"><button type="button" id="share" class="pill outline">Copy link to this comparison</button> <span id="share-msg" role="status"></span></p>
+    <div class="people-row">
+      <div id="people"></div>
+      <button type="button" id="add-person" class="add-card">+ Add a friend</button>
+      <div class="toolbar">
+        <label class="search">Search
+          <input id="q" type="search" placeholder="Studio, street or city" autocomplete="off">
+        </label>
+        <button type="button" id="share" class="pill outline">Copy link</button>
+        <span id="share-msg" role="status"></span>
+      </div>
+    </div>
   </section>
 
   <section class="results" aria-live="polite">
@@ -34,9 +36,11 @@
     </div>
     <div class="panes">
       <div id="map" aria-label="Map of matching studios (OpenStreetMap)"></div>
-      <ol id="list"></ol>
+      <div class="list-col">
+        <ol id="list"></ol>
+        <button type="button" id="more" class="pill dark wide" hidden>Show more</button>
+      </div>
     </div>
-    <button type="button" id="more" class="pill dark wide" hidden>Show more</button>
   </section>
 </main>
 

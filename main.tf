@@ -275,35 +275,6 @@ resource "hcloud_server" "worker" {
 }
 
 # ============================================================================
-# KubeVirt Dedicated Worker Node (CCX — nested virtualization)
-# ============================================================================
-
-resource "hcloud_server" "kubevirt_worker" {
-  count        = var.enable_windows_vm ? 1 : 0
-  name         = "${var.cluster_name}-kubevirt-1"
-  image        = data.hcloud_image.talos.id
-  server_type  = var.kubevirt_server_type
-  location     = var.control_plane_location
-  firewall_ids = [hcloud_firewall.cluster.id]
-
-  lifecycle {
-    ignore_changes = [user_data, image]
-  }
-
-  labels = merge(local.common_labels, {
-    role = "kubevirt"
-  })
-
-  network {
-    network_id = hcloud_network.cluster.id
-    ip         = "10.0.1.20"
-  }
-
-  user_data  = data.talos_machine_configuration.kubevirt_worker.machine_configuration
-  depends_on = [hcloud_server.control_plane]
-}
-
-# ============================================================================
 # Load Balancer (routes to all nodes)
 # ============================================================================
 

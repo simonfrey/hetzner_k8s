@@ -178,18 +178,8 @@ resource "helm_release" "argocd" {
 }
 
 # ============================================================================
-# C) Random passwords for Windows, Guacamole, Grafana
+# C) Random passwords for Grafana
 # ============================================================================
-
-resource "random_password" "windows_admin" {
-  length  = 16
-  special = true
-}
-
-resource "random_password" "guacamole" {
-  length  = 24
-  special = true
-}
 
 resource "random_password" "grafana" {
   length  = 24
@@ -249,72 +239,6 @@ resource "kubernetes_secret" "hcloud_autoscaler" {
     network    = "${var.cluster_name}-network"
     firewall   = "${var.cluster_name}-fw"
     image      = data.hcloud_image.talos.id
-  }
-}
-
-# --- windows ---
-
-resource "kubernetes_namespace" "windows" {
-  count = var.enable_windows_vm ? 1 : 0
-
-  metadata {
-    name = "windows"
-    labels = {
-      "pod-security.kubernetes.io/enforce"         = "privileged"
-      "pod-security.kubernetes.io/enforce-version" = "latest"
-    }
-  }
-
-  depends_on = [helm_release.cilium]
-}
-
-resource "kubernetes_secret" "windows_passwords" {
-  count = var.enable_windows_vm ? 1 : 0
-
-  metadata {
-    name      = "windows-passwords"
-    namespace = kubernetes_namespace.windows[0].metadata[0].name
-  }
-
-  data = {
-    admin-password = random_password.windows_admin.result
-    guac-password  = random_password.guacamole.result
-  }
-}
-
-# Guacamole password SHA256 hash (needed in user-mapping.xml)
-locals {
-  guacamole_password_sha256 = sha256(random_password.guacamole.result)
-}
-
-resource "kubernetes_config_map" "windows_sysprep" {
-  count = var.enable_windows_vm ? 1 : 0
-
-  metadata {
-    name      = "windows-sysprep"
-    namespace = kubernetes_namespace.windows[0].metadata[0].name
-  }
-
-  data = {
-    "autounattend.xml" = templatefile("${path.module}/templates/autounattend.xml.tftpl", {
-      windows_admin_password = random_password.windows_admin.result
-    })
-  }
-}
-
-resource "kubernetes_config_map" "guacamole_config" {
-  count = var.enable_windows_vm ? 1 : 0
-
-  metadata {
-    name      = "guacamole-config"
-    namespace = kubernetes_namespace.windows[0].metadata[0].name
-  }
-
-  data = {
-    "user-mapping.xml" = templatefile("${path.module}/templates/user-mapping.xml.tftpl", {
-      guacamole_password_sha256 = local.guacamole_password_sha256
-      windows_admin_password    = random_password.windows_admin.result
-    })
   }
 }
 
@@ -436,10 +360,6 @@ resource "helm_release" "argocd_root_app" {
   set {
     name  = "enableMonitoring"
     value = tostring(var.enable_monitoring)
-  }
-  set {
-    name  = "enableWindows"
-    value = tostring(var.enable_windows_vm)
   }
   set {
     name  = "enableWebsite"

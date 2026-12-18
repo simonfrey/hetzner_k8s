@@ -35,7 +35,6 @@ rules:
       - "batch"
       - "argoproj.io"
       - "cronjob"
-      - "kubevirt.io"
       - "extensions"
       - "policy"                    # <--- Added: PDBs, PSPs
       - "networking.k8s.io"

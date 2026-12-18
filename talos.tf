@@ -144,7 +144,7 @@ data "talos_machine_configuration" "controlplane" {
 }
 
 # ============================================================================
-# 3b. Kubelet resource protection (all workers)
+# 3b. Kubelet resource protection (workers)
 # ============================================================================
 # Reserve memory for the OS and Kubernetes daemons and let the kubelet evict
 # pods before the kernel OOM killer fires. Without this, a worker that was
@@ -202,55 +202,6 @@ data "talos_machine_configuration" "worker" {
         }
         kubelet = {
           extraConfig = local.worker_kubelet_extra_config
-        }
-      }
-      cluster = {
-        network = {
-          cni = {
-            name = "none"
-          }
-        }
-        proxy = {
-          disabled = true
-        }
-        externalCloudProvider = {
-          enabled = true
-        }
-      }
-    })
-  ]
-}
-
-# ============================================================================
-# 4b. KubeVirt Worker Machine Configuration (taint + label)
-# ============================================================================
-
-data "talos_machine_configuration" "kubevirt_worker" {
-  cluster_name     = var.cluster_name
-  machine_type     = "worker"
-  cluster_endpoint = "https://10.0.1.1:6443"
-  machine_secrets  = talos_machine_secrets.this.machine_secrets
-  talos_version    = var.talos_version
-
-  config_patches = [
-    yamlencode({
-      machine = {
-        time = {
-          servers = [
-            "ntp1.hetzner.de"
-            , "ntp2.hetzner.com"
-            , "ntp3.hetzner.net"
-          ]
-        }
-        kubelet = {
-          extraArgs = {
-            register-with-taints = "kubevirt=true:NoSchedule"
-            node-labels          = "kubevirt=true"
-          }
-          extraConfig = local.worker_kubelet_extra_config
-          nodeIP = {
-            validSubnets = ["10.0.1.0/24"]
-          }
         }
       }
       cluster = {

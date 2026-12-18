@@ -1,0 +1,78 @@
+# Gym pass overlap finder, https://simon-frey.com/gympass (docker/gympass).
+# One pod serves the page and refreshes the studio data monthly in a background
+# thread (scrape USC, Wellpass, Wellhub, Epassi -> match -> studios.json on the PVC).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gympass
+spec:
+  replicas: 1
+  # gympass-data is a ReadWriteOnce Hetzner volume: stop the old pod first
+  # (see simon-frey-com-main, DECISIONS.md 2026-12-18).
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: gympass
+  template:
+    metadata:
+      labels:
+        app: gympass
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: gympass
+          image: ghcr.io/simonfrey/hetzner_k8s/gympass:latest
+          imagePullPolicy: Always
+          args: ["serve"]
+          ports:
+            - containerPort: 8080
+          env:
+            - name: GYMPASS_REFRESH_HOURS
+              value: "720"  # monthly: rescrape when studios.json is older than 30 days
+            # LLM for unclear studio matches. Without it, unclear pairs stay unmatched.
+            - name: NOIRDOC_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: gympass-secrets
+                  key: noirdoc-api-key
+                  optional: true
+          volumeMounts:
+            - name: data
+              mountPath: /data
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 20m
+              memory: 160Mi
+            limits:
+              # The Wellpass response (~16 MB JSON, 18k gyms) is parsed in one go.
+              memory: 768Mi
+          readinessProbe:
+            httpGet:
+              path: /gympass/healthz
+              port: 8080
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /gympass/healthz
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 30
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: gympass-data

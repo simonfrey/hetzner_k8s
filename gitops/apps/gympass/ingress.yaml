@@ -1,0 +1,28 @@
+# simon-frey.com/gympass goes straight to the gympass service, not through
+# nginx-cache: the app sets its own Cache-Control headers. Traefik prefers the
+# longer path, so this wins over the "/" rule of the simon-frey-com Ingress.
+# The certificate comes from that Ingress (same secret, same namespace), so
+# there is no cert-manager annotation here.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: gympass
+  annotations:
+    traefik.ingress.kubernetes.io/router.middlewares: simon-frey-com-redirect-https@kubernetescrd
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts:
+        - simon-frey.com
+      secretName: simon-frey-com-tls
+  rules:
+    - host: simon-frey.com
+      http:
+        paths:
+          - path: /gympass
+            pathType: Prefix
+            backend:
+              service:
+                name: gympass
+                port:
+                  number: 80

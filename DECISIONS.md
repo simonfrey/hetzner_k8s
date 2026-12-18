@@ -778,3 +778,24 @@ A security check of the public endpoint also showed no HSTS header. Grafana only
 **Problem:** Rolling out the new memory requests left the new simon-frey-com-main pod stuck in `Init` with `Multi-Attach error` for the `links-cache` PVC. It is a ReadWriteOnce Hetzner volume; with `RollingUpdate` the new pod got scheduled on the other worker while the old pod still held the volume. The old pod kept serving, so there was no downtime, but every rollout that lands on another node deadlocks.
 
 **Change:** `RollingUpdate` with `maxSurge: 0`, `maxUnavailable: 1` in `gitops/apps/simon-frey-com-main/deployment.yaml`: the old pod stops before the new one starts, like `Recreate`. A first attempt with `type: Recreate` failed in ArgoCD (`spec.strategy.rollingUpdate: Forbidden: may not be specified when strategy type is 'Recreate'`): under server-side apply the defaulted `rollingUpdate` fields of the existing Deployment stay. Trade-off: a few seconds of downtime on each rollout of the main site.
+
+## 2026-12-18: simon-frey.com/gympass, studio overlap finder for fitness memberships
+
+**Decision (Simon):** A page where you enter your own and your friends' fitness memberships (e.g. Urban Sports Club M, EGYM Wellpass) and see the studios where all of you can train. Before building it we searched for an existing tool that compares studios across providers and found none.
+
+**Data sources** (details in `docker/gympass/README.md`): every provider's public studio finder has a JSON API, so no headless browser is needed.
+- Urban Sports Club: `/de/studios-map` per plan (Essential/Classic/Premium/Max). The city is taken from the PHP session, not from `city_id`; the first scrape returned Berlin for every city. The scraper now loads `/de/venues?city_id=…` with a cookie jar first and checks the `cityId` in the response.
+- EGYM Wellpass: `gymfinder.int.api.egym.com`, all gyms in one response. Plans: Wellpass and Plus1 (not tiers: Plus1 is the add-on for a partner, and only some venues accept it).
+- Epassi (Hansefit): `api.epassi.com/fitness-discovery-service`, bounding box search, one plan.
+- Wellhub: `/v4/search` with CryptoJS-encrypted parameters (passphrase from the site's public JS), max 200 nearest per point, so it runs as a quadtree. **Open:** the API answers 403 to the scraper's User-Agent (`… gympass-overlap/1.0 (+https://simon-frey.com/gympass)`), although the plan list endpoint works. We do not get around the block (no browser UA spoofing). The pipeline keeps going without Wellhub, and the page shows only providers that have data.
+- ClassPass: credits instead of a fixed studio list, left out for now.
+
+**Scope:** 15 large German cities (circle per city, `gympass/config.py`). USC and Wellhub have no country-wide query, and a city list keeps all providers comparable.
+
+**Matching:** listings of two providers within 250 m are compared by name similarity and distance. Clear cases are decided by rules; unclear ones go in batches to the noirdoc LLM (`qwen/qwen3.8-27b-no-thinking`, OpenAI-compatible API). Answers are cached in `/data/llm-cache.json`, so each pair is asked only once across runs.
+
+**Deployment:**
+- `docker/gympass/`: Python image (stdlib + `cryptography`), Leaflet 1.9.4 baked in with a checksum (no third-party JS CDN; map tiles from openstreetmap.org). Built by `.github/workflows/gympass-image.yaml`, which runs the unit tests and a smoke test. ArgoCD Image Updater rolls out new `:latest` digests.
+- `gitops/apps/gympass/`: one Deployment that serves `/gympass` and **rescrapes monthly in a background thread** (`GYMPASS_REFRESH_HOURS=720`: when `studios.json` on the PVC is older than 30 days). Simon wants the scraping to run monthly in the cluster on its own. It's not a CronJob: the data volume is ReadWriteOnce, and a CronJob pod on another node would deadlock with Multi-Attach. RWO volume, so `maxSurge: 0` (see the simon-frey-com-main entry). On setup from 0 the empty volume triggers the first scrape at pod start (~10 min, page shows "being generated" until then).
+- Own Ingress for `simon-frey.com/gympass` → `gympass` service (longer prefix wins in Traefik). It bypasses nginx-cache, so the uncommitted local change to `configmap-nginx.yaml` is untouched; TLS uses the existing `simon-frey-com-tls` secret.
+- Terraform: variable `gympass_noirdoc_api_key` (value only in the gitignored `terraform.tfvars`) → secret `gympass-secrets` in `simon-frey-com`. The Deployment marks it optional; without the key, unclear pairs stay unmatched.

@@ -529,6 +529,25 @@ resource "kubernetes_secret" "langy_secrets" {
 }
 
 # ============================================================================
+# Gympass (simon-frey.com/gympass) — noirdoc LLM key for studio matching
+# ============================================================================
+
+resource "kubernetes_secret" "gympass_secrets" {
+  count = var.enable_website ? 1 : 0
+
+  metadata {
+    name      = "gympass-secrets"
+    namespace = kubernetes_namespace.simon_frey_com[0].metadata[0].name
+  }
+
+  data = {
+    noirdoc-api-key = var.gympass_noirdoc_api_key
+  }
+
+  depends_on = [kubernetes_namespace.simon_frey_com]
+}
+
+# ============================================================================
 # I) Plausible Analytics — namespace + secrets
 # ============================================================================
 

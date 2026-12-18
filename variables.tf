@@ -237,6 +237,13 @@ variable "langy_gemini_api_key" {
   sensitive   = true
 }
 
+variable "gympass_noirdoc_api_key" {
+  description = "noirdoc.de API key for the gympass studio matcher (LLM for unclear matches). Empty: rule-based matching only."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
 # ============================================================================
 # Private apps (optional)
 # ============================================================================

@@ -1,0 +1,80 @@
+:root {
+  --bg: #faf9f7;
+  --fg: #1d1d1f;
+  --muted: #6b6b70;
+  --line: #e2e0dc;
+  --card: #fff;
+  --accent: #0b6e4f;
+  --accent-soft: #e3f1ec;
+  --usc: #3b5bdb;
+  --wellpass: #e8590c;
+  --wellhub: #c2255c;
+  --epassi: #2b8a3e;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--fg);
+  background: var(--bg);
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #161618; --fg: #ececee; --muted: #a0a0a8; --line: #2e2e33; --card: #1f1f23; --accent: #4cc39a; --accent-soft: #1c3129; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; line-height: 1.45; }
+header.top, main, footer { max-width: 1200px; margin: 0 auto; padding: 0 16px; }
+header.top { padding-top: 24px; }
+h1 { margin: 0 0 6px; font-size: 1.7rem; letter-spacing: -0.01em; }
+.lede { margin: 0 0 16px; color: var(--muted); max-width: 60ch; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; border-radius: 8px; border: 1px solid var(--accent); background: var(--accent); color: #fff; padding: 8px 14px; }
+button.ghost { background: transparent; color: var(--accent); }
+button.small { padding: 4px 10px; font-size: 0.9rem; }
+input, select { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--card); width: 100%; }
+label { display: block; font-size: 0.85rem; color: var(--muted); }
+label > input, label > select { margin-top: 4px; color: var(--fg); font-size: 1rem; }
+
+main { display: grid; gap: 20px; }
+@media (min-width: 900px) { main { grid-template-columns: 340px 1fr; align-items: start; } .controls { position: sticky; top: 12px; } }
+
+.person { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-bottom: 10px; }
+.person-head { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.pname { font-weight: 600; }
+.passes { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 6px; }
+.passes li { display: flex; gap: 6px; }
+.passes li button { flex: none; }
+.filters { display: grid; gap: 12px; margin-top: 16px; }
+fieldset { border: 0; padding: 0; margin: 0; }
+legend { font-size: 0.85rem; color: var(--muted); margin-bottom: 4px; }
+.chip { display: inline-block; margin: 0 6px 6px 0; }
+.chip input { position: absolute; opacity: 0; width: 1px; }
+.chip span { display: inline-block; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; font-size: 0.85rem; background: var(--card); cursor: pointer; }
+.chip input:checked + span { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.chip input:focus-visible + span { outline: 2px solid var(--accent); }
+.share { font-size: 0.9rem; color: var(--muted); }
+
+.summary { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.summary h2 { font-size: 1.15rem; margin: 0; }
+.view-toggle button { background: transparent; color: var(--accent); }
+.view-toggle button.on { background: var(--accent); color: #fff; }
+.panes { margin-top: 12px; }
+.panes[data-view="list"] #map { display: none; }
+.panes[data-view="map"] #list { display: none; }
+@media (min-width: 1200px) {
+  .view-toggle { display: none; }
+  .panes, .panes[data-view] { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .panes[data-view] #map, .panes[data-view] #list { display: block; }
+  #map { position: sticky; top: 12px; }
+}
+#map { height: 70vh; min-height: 360px; border-radius: 12px; border: 1px solid var(--line); }
+#list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.venue { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.venue h3 { margin: 0; font-size: 1rem; }
+.venue .addr, .venue .cats { color: var(--muted); font-size: 0.85rem; margin: 2px 0 0; }
+.venue .who { margin: 6px 0 0; padding: 0; list-style: none; font-size: 0.85rem; display: grid; gap: 2px; }
+.venue .who b { font-weight: 600; }
+.badges { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.badge { font-size: 0.75rem; padding: 2px 8px; border-radius: 999px; color: #fff; text-decoration: none; }
+.badge.usc { background: var(--usc); } .badge.wellpass { background: var(--wellpass); }
+.badge.wellhub { background: var(--wellhub); } .badge.epassi { background: var(--epassi); }
+.empty { color: var(--muted); padding: 20px 0; }
+#more { margin: 12px 0; }
+footer { color: var(--muted); font-size: 0.85rem; padding-top: 24px; padding-bottom: 32px; }
+footer a { color: var(--accent); }

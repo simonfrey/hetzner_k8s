@@ -34,6 +34,18 @@ spec:
                       imageName: "ghcr.io/simonfrey/langy:latest"
                       commonUpdateSettings:
                         updateStrategy: "digest"
+          - apiVersion: argocd-image-updater.argoproj.io/v1alpha1
+            kind: ImageUpdater
+            metadata:
+              name: gympass-image-updater
+            spec:
+              applicationRefs:
+                - namePattern: "gympass"
+                  images:
+                    - alias: "gympass"
+                      imageName: "ghcr.io/simonfrey/hetzner_k8s/gympass:latest"
+                      commonUpdateSettings:
+                        updateStrategy: "digest"
   destination:
     server: https://kubernetes.default.svc
     namespace: argocd

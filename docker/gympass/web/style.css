@@ -18,32 +18,16 @@ body { margin: 0; line-height: 1.5; -webkit-font-smoothing: antialiased; }
 button, input, select { font: inherit; color: inherit; }
 a { color: inherit; }
 
-/* ---- hero ---------------------------------------------------------------- */
-.hero { background: var(--ink); color: var(--paper); overflow: hidden; position: relative; }
-.hero::after { /* diagonal speed stripe */
-  content: ""; position: absolute; right: -10%; top: -40%; width: 45%; height: 180%;
-  background: var(--volt); transform: skewX(-18deg); opacity: 0.95;
+/* ---- title ------------------------------------------------------------- */
+.brand {
+  display: inline-block; margin: 0 0 10px; padding: 4px 10px 2px; background: var(--volt);
+  font-family: var(--display); font-weight: 900; text-transform: uppercase; letter-spacing: -0.01em;
+  font-size: 1.05rem; line-height: 1.1;
 }
-.hero-inner { position: relative; z-index: 1; max-width: 1280px; margin: 0 auto; padding: 40px 20px 36px; }
-.kicker { margin: 0 0 12px; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.18em; text-transform: uppercase; color: var(--volt); }
-.hero h1 {
-  margin: 0; font-family: var(--display); font-weight: 900; text-transform: uppercase;
-  font-size: clamp(3.2rem, 9vw, 6.5rem); line-height: 0.86; letter-spacing: -0.02em;
-}
-.lede { max-width: 46ch; margin: 16px 0 22px; font-size: 1.05rem; color: #cfcfcf; }
-.cta {
-  display: inline-block; background: var(--paper); color: var(--ink); text-decoration: none; font-weight: 700;
-  padding: 14px 28px; border-radius: 999px; transition: transform .15s, background .15s;
-}
-.cta:hover { background: var(--volt); transform: translateY(-1px); }
-@media (max-width: 700px) {
-  .hero::after { width: 22%; right: -16%; top: -20%; }
-  .lede { max-width: 30ch; }
-  .hero-inner { padding: 44px 20px 40px; }
-}
+.intro { margin: 0 0 24px; color: var(--muted); font-size: 0.95rem; }
 
 /* ---- layout -------------------------------------------------------------- */
-main { max-width: 1280px; margin: 0 auto; padding: 32px 20px; display: grid; gap: 32px; }
+main { max-width: 1280px; margin: 0 auto; padding: 24px 20px; display: grid; gap: 32px; }
 @media (min-width: 960px) {
   main { grid-template-columns: 360px 1fr; align-items: start; }
   .controls { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow: auto; padding-right: 4px; }

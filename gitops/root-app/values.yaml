@@ -4,7 +4,6 @@ letsencryptEmail: ""
 repoURL: ""
 targetRevision: "main"
 enableMonitoring: false
-enableWindows: true
 enableWebsite: false
 enableClaudeCode: false
 # Optional private app-of-apps repos (see variables.tf "Private apps"), one

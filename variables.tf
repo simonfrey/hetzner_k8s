@@ -194,23 +194,6 @@ variable "initial_worker_count" {
 }
 
 # ============================================================================
-# KubeVirt Configuration
-# ============================================================================
-
-variable "kubevirt_server_type" {
-  description = "Hetzner server type for KubeVirt node (must be CCX for nested virtualization)"
-  type        = string
-  default     = "ccx23" # 4 dedicated vCPU (AMD EPYC), 16GB RAM
-
-  validation {
-    condition = contains([
-      "ccx13", "ccx23", "ccx33", "ccx43", "ccx53", "ccx63",
-    ], var.kubevirt_server_type)
-    error_message = "kubevirt_server_type must be a dedicated vCPU (CCX) Hetzner server type for nested virtualization."
-  }
-}
-
-# ============================================================================
 # GitOps / ArgoCD Configuration
 # ============================================================================
 
@@ -228,12 +211,6 @@ variable "git_target_revision" {
 
 variable "enable_monitoring" {
   description = "Deploy kube-Okay Oprometheus-stack via ArgoCD"
-  type        = bool
-  default     = false
-}
-
-variable "enable_windows_vm" {
-  description = "Deploy Windows VM + Guacamole via ArgoCD"
   type        = bool
   default     = false
 }

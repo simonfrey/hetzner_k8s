@@ -16,7 +16,6 @@ spec:
         repoURL: {{ .Values.repoURL }}
         targetRevision: {{ .Values.targetRevision }}
         enableMonitoring: {{ .Values.enableMonitoring }}
-        enableWindows: {{ .Values.enableWindows }}
         enableWebsite: {{ .Values.enableWebsite }}
         enableClaudeCode: {{ .Values.enableClaudeCode }}
         privateApps: {{ .Values.privateApps | default list | toJson }}

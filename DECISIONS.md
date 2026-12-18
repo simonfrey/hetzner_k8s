@@ -761,3 +761,14 @@ A security check of the public endpoint also showed no HSTS header. Grafana only
 **Rollout note:** hcloud servers have `ignore_changes = [user_data]`, so the Talos changes apply to newly created workers (autoscaler) and on the next rebuild from scratch. Running nodes keep their old kubelet and scheduler config until then.
 
 **Open:** carrd (truecrimebayern.de) and certifiedsovereign live in the private apps repo; their requests (chrome!) and an explicit spread for carrd's two replicas need to be set there.
+
+## 2026-12-18: Remove KubeVirt and the Windows VM
+
+**Decision (Simon):** The Windows Server VM (KubeVirt + CDI, browser RDP via Guacamole) is no longer needed. It was already off (`enable_windows_vm = false`, no kubevirt node, no ArgoCD apps), so this only removes code.
+
+**Removed:**
+- `gitops/apps/{kubevirt-operator,kubevirt-cr,cdi-operator,cdi-cr,windows}` and their root-app Application templates; `enableWindows` from the root-app/bootstrap values and `argocd.tf`.
+- Terraform: `hcloud_server.kubevirt_worker`, `data.talos_machine_configuration.kubevirt_worker`, variables `enable_windows_vm` and `kubevirt_server_type`, the `windows` namespace/secret/configmaps, `random_password.windows_admin` and `random_password.guacamole`, outputs `kubevirt_worker_public_ip`, `windows_admin_password`, `guacamole_password`, and `templates/` (autounattend.xml, Guacamole user-mapping).
+- `kubevirt.io` from the read-only debug ClusterRole (`manifests/read.yml`), the KubeVirt learnings from CLAUDE.md (TCG emulation, BIOS boot, virtio-scsi, CDI HTTP import; still in the entries above), and the Windows parts of README and `scripts/post-deploy.sh`.
+
+**Live leftovers not managed by git:** the `cdis.cdi.kubevirt.io` and `kubevirts.kubevirt.io` CRDs, and two `Released` PVs (`windows/windows-os-disk` 50Gi, `windows/windows-iso` 10Gi, reclaim policy `Retain`) whose Hetzner volumes still exist. They disappear with the next rebuild from scratch, except the Hetzner volumes, which must be deleted in Hetzner.

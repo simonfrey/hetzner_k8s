@@ -1,0 +1,81 @@
+# Descheduler: the scheduler only places pods when they start. After a worker
+# restarts, its pods move to the other worker and never come back (2026-12-13
+# to 12-17: one worker held 6.3Gi of requests, the other 0.2Gi, until the full
+# one ran out of memory). This CronJob evicts pods from crowded nodes so the
+# scheduler can place them again.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: descheduler
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://kubernetes-sigs.github.io/descheduler/
+    chart: descheduler
+    targetRevision: "0.37.0"
+    helm:
+      valuesObject:
+        kind: CronJob
+        schedule: "*/15 * * * *"
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            memory: 256Mi
+        deschedulerPolicy:
+          profiles:
+            - name: default
+              pluginConfig:
+                - name: DefaultEvictor
+                  args:
+                    # Only evict a pod if another node has room for it.
+                    nodeFit: true
+                    podProtections:
+                      # emptyDir pods (e.g. nginx-cache) may move; their data is a cache.
+                      defaultDisabled:
+                        - PodsWithLocalStorage
+                      # Hetzner volumes are bound to one location (nbg1/hel1), so
+                      # pods with a PVC stay where they are.
+                      extraEnabled:
+                        - PodsWithPVC
+                # Two replicas of one owner on the same node: evict one.
+                - name: RemoveDuplicates
+                # Thresholds are percent of allocatable, based on requests.
+                # Underutilized = below all of thresholds; overutilized = above
+                # any of targetThresholds. Pods move from over- to underutilized.
+                - name: LowNodeUtilization
+                  args:
+                    thresholds:
+                      cpu: 30
+                      memory: 30
+                      pods: 30
+                    targetThresholds:
+                      cpu: 70
+                      memory: 60
+                      pods: 70
+                - name: RemovePodsViolatingTopologySpreadConstraint
+                - name: RemovePodsViolatingNodeTaints
+                - name: RemovePodsViolatingNodeAffinity
+                  args:
+                    nodeAffinityType:
+                      - requiredDuringSchedulingIgnoredDuringExecution
+              plugins:
+                balance:
+                  enabled:
+                    - RemoveDuplicates
+                    - LowNodeUtilization
+                    - RemovePodsViolatingTopologySpreadConstraint
+                deschedule:
+                  enabled:
+                    - RemovePodsViolatingNodeTaints
+                    - RemovePodsViolatingNodeAffinity
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kube-system
+  {{- include "root-app.syncPolicy" . | nindent 2 }}

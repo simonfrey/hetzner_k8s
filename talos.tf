@@ -87,6 +87,35 @@ data "talos_machine_configuration" "controlplane" {
         }
         # Control plane is tainted NoSchedule; only infra pods with tolerations run here
         allowSchedulingOnControlPlanes = false
+        # Spread pods of the same owner across nodes by default (soft), also for
+        # workloads whose manifests we don't control (private apps). The built-in
+        # default (maxSkew 5 per host) let both replicas of an app land on one node.
+        scheduler = {
+          config = {
+            apiVersion = "kubescheduler.config.k8s.io/v1"
+            kind       = "KubeSchedulerConfiguration"
+            profiles = [
+              {
+                schedulerName = "default-scheduler"
+                pluginConfig = [
+                  {
+                    name = "PodTopologySpread"
+                    args = {
+                      defaultingType = "List"
+                      defaultConstraints = [
+                        {
+                          maxSkew           = 1
+                          topologyKey       = "kubernetes.io/hostname"
+                          whenUnsatisfiable = "ScheduleAnyway"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
         # Advertise etcd on private network
         etcd = {
           advertisedSubnets = ["10.0.1.0/24"]
@@ -115,6 +144,42 @@ data "talos_machine_configuration" "controlplane" {
 }
 
 # ============================================================================
+# 3b. Kubelet resource protection (all workers)
+# ============================================================================
+# Reserve memory for the OS and Kubernetes daemons and let the kubelet evict
+# pods before the kernel OOM killer fires. Without this, a worker that was
+# overcommitted ran out of memory on 2026-12-17: the OOM killer hit
+# cilium-agent (106 restarts), which cut networking for every pod on the node
+# and took simon-frey.com/blog and truecrimebayern.de down overnight.
+# Allocatable on a cx33 (7.7Gi): 7.7Gi - 256Mi - 512Mi - 300Mi ~= 6.6Gi.
+locals {
+  worker_kubelet_extra_config = {
+    systemReserved = {
+      cpu                 = "100m"
+      memory              = "256Mi"
+      "ephemeral-storage" = "256Mi"
+      pid                 = "100"
+    }
+    kubeReserved = {
+      cpu    = "100m"
+      memory = "512Mi"
+    }
+    evictionHard = {
+      "memory.available"  = "300Mi"
+      "nodefs.available"  = "10%"
+      "imagefs.available" = "15%"
+    }
+    evictionSoft = {
+      "memory.available" = "600Mi"
+    }
+    evictionSoftGracePeriod = {
+      "memory.available" = "1m"
+    }
+    evictionMaxPodGracePeriod = 60
+  }
+}
+
+# ============================================================================
 # 4. Worker Machine Configuration
 # ============================================================================
 
@@ -134,6 +199,9 @@ data "talos_machine_configuration" "worker" {
             , "ntp2.hetzner.com"
             , "ntp3.hetzner.net"
           ]
+        }
+        kubelet = {
+          extraConfig = local.worker_kubelet_extra_config
         }
       }
       cluster = {
@@ -179,6 +247,7 @@ data "talos_machine_configuration" "kubevirt_worker" {
             register-with-taints = "kubevirt=true:NoSchedule"
             node-labels          = "kubevirt=true"
           }
+          extraConfig = local.worker_kubelet_extra_config
           nodeIP = {
             validSubnets = ["10.0.1.0/24"]
           }

@@ -25,7 +25,7 @@ spec:
         # The image is :latest with imagePullPolicy Always. ArgoCD Image Updater
         # can't update plain-manifest apps, so a deploy sets this to the commit
         # whose image should run (after its build finished) to restart the pod.
-        gympass/image-commit: "31aeb29"
+        gympass/image-commit: "ec42714"
     spec:
       securityContext:
         runAsNonRoot: true

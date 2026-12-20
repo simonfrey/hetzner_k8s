@@ -58,6 +58,12 @@ PROVIDERS = {
         "access": "employer",
         "plans": [{"key": "epassi", "name": "Epassi"}],
     },
+    "classpass": {
+        "name": "ClassPass",
+        "access": "private",
+        # Credits, not tiers: every studio takes every plan, only the price differs.
+        "plans": [{"key": "classpass", "name": "ClassPass"}],
+    },
 }
 
 USER_AGENT = (

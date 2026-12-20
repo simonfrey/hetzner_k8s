@@ -175,6 +175,17 @@ class Site:
             qa.append(("Can I get Wellpass, Wellhub or Epassi privately?",
                        "No, these three are only available through an employer that booked them. "
                        "Urban Sports Club is the one you can sign up for yourself."))
+        if "classpass" in provs:
+            qa.append(("How does ClassPass fit in?",
+                       "ClassPass works with credits instead of plan tiers: every ClassPass studio takes every plan, "
+                       "a visit just costs more or fewer credits. So every listed studio counts as shared."))
+        partial = [p for p in sorted(provs) if self.doc["providers"].get(p, {}).get("cities")]
+        for p in partial:
+            info = self.doc["providers"][p]
+            names = " and ".join(self.cities[c]["name"] for c in info["cities"] if c in self.cities)
+            qa.append((f"Why does {info['name']} only show {names}?",
+                       f"The {info['name']} data was collected for {names} so far. Other cities follow; until then "
+                       f"{info['name']} studios elsewhere are missing here."))
         if "usc" in provs:
             qa.append(("Which Urban Sports Club plan do I need?",
                        "The plans build on each other: Classic includes all Essential studios, Premium all Classic "
@@ -227,7 +238,7 @@ class Site:
                f"different ones. This tool matches the studio lists of all platforms, so you see the studios where "
                f"everyone in your group can check in.</p>{facts}{matrix}</div>"
                f'<div class="seo-side">{self._faq(set(self.doc["providers"]))}</div></section>')
-        return self._page(title="Urban Sports Club, Wellpass, Wellhub, Epassi: find gyms you can share",
+        return self._page(title="Urban Sports Club, Wellpass, Wellhub, Epassi, ClassPass: find gyms you can share",
                           description=desc, canonical=f"{BASE_URL}/", heading=SITE_NAME,
                           intro="Pick your membership and your friends'. See every studio where all of you can train.",
                           preset="", query="", seo_html=seo, jsonld=self._jsonld(SITE_NAME, desc, f"{BASE_URL}/"))

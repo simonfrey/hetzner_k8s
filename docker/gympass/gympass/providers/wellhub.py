@@ -21,6 +21,7 @@ from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from ..categories import categorize
 from ..config import CITIES
 from ..util import city_of, haversine_km, http
+from . import snapshot
 
 log = logging.getLogger("gympass.wellhub")
 BFF = "https://mep-partner-bff.wellhub.com"
@@ -78,11 +79,46 @@ def _cover(city, lat, lng, half_km, out, stats):
             _cover(city, clat, clng, q, out, stats)
 
 
+# Cheapest first; the snapshot only has each studio's cheapest plan name.
+SNAPSHOT_PLANS = ["Starter", "Basic", "Silver", "Gold", "Gold+", "Platinum", "Diamond"]
+
+
+def _plan_key(name):
+    return name.lower().replace("+", "plus").replace(" ", "")
+
+
+def _from_snapshot(snap):
+    plans = [{"key": _plan_key(n), "name": n} for n in SNAPSHOT_PLANS]
+    rank = {n: i for i, n in enumerate(SNAPSHOT_PLANS)}
+    full = (1 << len(plans)) - 1
+    venues = []
+    for v in snap["venues"]:
+        cid = city_of(v.get("lat"), v.get("lng"))
+        if not cid or v.get("plan") not in rank:
+            continue
+        venues.append({
+            "id": v["id"],
+            "name": v["name"].strip(),
+            "lat": v["lat"],
+            "lng": v["lng"],
+            "city": cid,
+            "plans": full & ~((1 << rank[v["plan"]]) - 1),
+            "addr": (v.get("address") or "").replace(", Deutschland", "") or None,
+            "cats": categorize(*(v.get("activities") or [])),
+            "url": f"https://wellhub.com/de-de/search/partners/{v['id']}",
+        })
+    return {"plans": plans, "venues": venues, "scraped_at": snap["scraped_at"], "cities": snap.get("cities")}
+
+
 def fetch():
+    # The search API refuses scripted clients (403); a browser snapshot wins if there is one.
+    snap = snapshot.load("wellhub")
+    if snap:
+        return _from_snapshot(snap)
     plans_raw = http(f"{BFF}/v2/search/plans?locale=de-de", headers=HEADERS)
     plans_raw = [p for p in plans_raw if (p.get("bigNumbers") or {}).get("total_gyms", 0) > 0]
     plans_raw.sort(key=lambda p: float(p.get("price") or 0))
-    plans = [{"key": p["name"].lower().replace("+", "plus").replace(" ", ""), "name": p["name"]} for p in plans_raw]
+    plans = [{"key": _plan_key(p["name"]), "name": p["name"]} for p in plans_raw]
     rank = {p["name"]: i for i, p in enumerate(plans_raw)}
     full = (1 << len(plans)) - 1
 

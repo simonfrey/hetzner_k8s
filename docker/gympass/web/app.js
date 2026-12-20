@@ -3,7 +3,7 @@
 // #q=text&p=You:usc.classic,wellpass.wellpass;Anna:wellhub.gold
 (function () {
   const PAGE = 100;
-  const SHORT = { usc: "USC", wellpass: "Wellpass", wellhub: "Wellhub", epassi: "Epassi" };
+  const SHORT = { usc: "USC", wellpass: "Wellpass", wellhub: "Wellhub", epassi: "Epassi", classpass: "ClassPass" };
   const markers = new Map(); // venue -> Leaflet marker, for "show on map"
   let data = null;
   let state = { q: "", people: [{ name: "You", passes: [] }] };
@@ -123,7 +123,8 @@
   }
 
   function renderSources() {
-    const parts = Object.values(data.providers).map((p) => `${p.name}: ${p.count.toLocaleString()} studios (${p.scraped_at.slice(0, 10)})`);
+    const only = (p) => (p.cities ? ", only " + p.cities.map((c) => cityNames[c] || c).join(" and ") : "");
+    const parts = Object.values(data.providers).map((p) => `${p.name}: ${p.count.toLocaleString()} studios (${p.scraped_at.slice(0, 10)}${only(p)})`);
     const s = data.stats || {};
     $("#sources").textContent = "Sources: " + parts.join(" · ") +
       (s.multi_provider_venues ? ` · ${s.multi_provider_venues.toLocaleString()} studios matched across providers` : "");

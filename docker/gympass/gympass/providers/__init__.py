@@ -3,6 +3,6 @@
 A venue is {"id", "name", "lat", "lng", "city", "plans": bitmask over the
 provider's plan list, "addr", "cats", "url"}.
 """
-from . import epassi, usc, wellhub, wellpass
+from . import classpass, epassi, usc, wellhub, wellpass
 
-ALL = {"usc": usc, "wellpass": wellpass, "wellhub": wellhub, "epassi": epassi}
+ALL = {"usc": usc, "wellpass": wellpass, "wellhub": wellhub, "epassi": epassi, "classpass": classpass}

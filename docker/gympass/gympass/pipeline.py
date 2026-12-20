@@ -12,8 +12,8 @@ from .util import read_json, write_json
 log = logging.getLogger("gympass.pipeline")
 
 # Priority for the display name and address of a merged venue.
-NAME_ORDER = ["epassi", "wellpass", "usc", "wellhub"]
-ADDR_ORDER = ["epassi", "wellhub"]
+NAME_ORDER = ["epassi", "wellpass", "usc", "wellhub", "classpass"]
+ADDR_ORDER = ["epassi", "wellhub", "classpass"]
 
 
 def scrape(data_dir, only=None):
@@ -27,7 +27,8 @@ def scrape(data_dir, only=None):
         except Exception:  # noqa: BLE001
             log.exception("scrape %s failed, keeping previous data", key)
             continue
-        res["scraped_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        # Snapshot providers bring the date the data was collected.
+        res.setdefault("scraped_at", datetime.now(timezone.utc).isoformat(timespec="seconds"))
         write_json(os.path.join(data_dir, "raw", f"{key}.json"), res)
         log.info("scraped %s: %d venues in %.0fs", key, len(res["venues"]), time.time() - t0)
 
@@ -84,6 +85,8 @@ def build(data_dir):
                 "plans": [{"key": p["key"], "name": p["name"]} for p in raws[k]["plans"]],
                 "scraped_at": raws[k]["scraped_at"],
                 "count": len(raws[k]["venues"]),
+                # Cities a partial snapshot covers (None = all).
+                **({"cities": raws[k]["cities"]} if raws[k].get("cities") else {}),
             }
             for k in providers.ALL if raws.get(k)
         },

@@ -14,6 +14,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import llm, pipeline, seo
+from .providers import snapshot
 from .util import read_json
 
 log = logging.getLogger("gympass.server")
@@ -144,6 +145,18 @@ def refresher(data_dir, interval_s):
     """Rebuild when studios.json is missing or older than interval_s."""
     # Matching only (no scrape) when the last build left pairs for the LLM
     # unasked, e.g. because the API key secret was created after the first run.
+    # A deploy can bring newer browser snapshots (ClassPass, Wellhub): load just
+    # those and rebuild now instead of waiting for the monthly run.
+    fresh = [k for k in ("classpass", "wellhub")
+             if (snap := snapshot.load(k)) and snap.get("scraped_at") !=
+             (read_json(os.path.join(data_dir, "raw", f"{k}.json")) or {}).get("scraped_at")]
+    if fresh and os.path.exists(os.path.join(data_dir, "studios.json")):
+        log.info("new snapshots for %s, rebuilding", ", ".join(fresh))
+        try:
+            pipeline.scrape(data_dir, only=fresh)
+            pipeline.build(data_dir)
+        except Exception:  # noqa: BLE001
+            log.exception("snapshot rebuild failed")
     doc = read_json(os.path.join(data_dir, "studios.json"))
     if doc and (doc.get("stats") or {}).get("llm_pending") and llm.enabled():
         log.info("re-matching: %d pairs were not asked yet", doc["stats"]["llm_pending"])

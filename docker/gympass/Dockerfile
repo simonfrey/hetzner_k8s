@@ -12,6 +12,7 @@ ADD --checksum=sha256:a7837102824184820dfa198d1ebcd109ff6d0ff9a2672a074b9a1b4d14
     https://unpkg.com/leaflet@1.9.4/dist/leaflet.css web/vendor/leaflet.css
 COPY gympass/ gympass/
 COPY web/ web/
+COPY snapshots/ snapshots/
 COPY tests/ tests/
 RUN chmod -R a+rX /app && python -m unittest discover -s tests -q
 

@@ -10,6 +10,9 @@
   let shown = PAGE;
   let cityNames = {};
   let map = null, layer = null, lastFit = null;
+  // Same breakpoint as style.css: below it the map and the list take turns.
+  const desktop = matchMedia("(min-width: 900px) and (min-height: 560px)");
+  const canHover = matchMedia("(hover: hover)").matches;
 
   const $ = (s) => document.querySelector(s);
   const el = (tag, attrs, ...kids) => {
@@ -168,9 +171,13 @@
       if (ev.target.closest("a")) return;
       const m = markers.get(v);
       if (!m || !map) return;
-      map.flyTo(m.getLatLng(), Math.max(map.getZoom(), 15), { duration: 0.6 });
+      if (!desktop.matches) {
+        setView("map");
+        $(".results").scrollIntoView({ block: "start" });
+        map.invalidateSize();
+        map.setView(m.getLatLng(), Math.max(map.getZoom(), 15), { animate: false });
+      } else map.flyTo(m.getLatLng(), Math.max(map.getZoom(), 15), { duration: 0.6 });
       m.openPopup();
-      if (window.innerWidth < 900) document.getElementById("map").scrollIntoView({ behavior: "smooth", block: "start" });
     });
     return li;
   }
@@ -220,7 +227,7 @@
         fillColor: provs.length > 1 ? "#d7ff00" : "#111",
       });
       m.bindPopup(() => venueItem(r));
-      m.bindTooltip(r.v.n);
+      if (canHover) m.bindTooltip(r.v.n);
       markers.set(r.v, m);
       layer.addLayer(m);
       pts.push([r.v.lat, r.v.lng]);
@@ -243,6 +250,18 @@
     writeHash();
     renderResults(resetPaging);
   }
+
+  // Phones: map or list.
+  function setView(view) {
+    $(".results").dataset.view = view;
+    document.querySelectorAll(".view-toggle button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.view === view)));
+    if (view === "map" && map) map.invalidateSize();
+  }
+  document.querySelectorAll(".view-toggle button").forEach((b) => b.addEventListener("click", () => {
+    setView(b.dataset.view);
+    // Start the other view at its top, not somewhere in the long list.
+    if ($(".results").getBoundingClientRect().top < 0) $(".results").scrollIntoView({ block: "start" });
+  }));
 
   // ---- boot ----------------------------------------------------------------------
   $("#more").addEventListener("click", () => { shown += PAGE; renderResults(false); });

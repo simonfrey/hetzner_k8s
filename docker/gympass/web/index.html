@@ -2,7 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
 <title>{{TITLE}}</title>
 <meta name="description" content="{{DESCRIPTION}}">
 <link rel="canonical" href="{{CANONICAL}}">
@@ -32,10 +33,14 @@
     </div>
   </section>
 
-  <section class="results" aria-live="polite">
+  <section class="results" data-view="map">
     <div class="summary">
-      <p class="count-num" id="count-num">–</p>
-      <h2 id="count">Loading studio data…</h2>
+      <p class="count-num" id="count-num" aria-live="polite">–</p>
+      <h2 id="count" aria-live="polite">Loading studio data…</h2>
+      <div class="view-toggle" role="group" aria-label="Show results as">
+        <button type="button" data-view="map" aria-pressed="true">Map</button>
+        <button type="button" data-view="list" aria-pressed="false">List</button>
+      </div>
     </div>
     <div class="panes">
       <div id="map" aria-label="Map of matching studios (OpenStreetMap)"></div>
@@ -62,7 +67,7 @@
   <div class="person">
     <div class="person-head">
       <input class="pname" aria-label="Name" maxlength="30">
-      <button type="button" class="remove-person link" aria-label="Remove person">Remove</button>
+      <button type="button" class="remove-person icon-btn" aria-label="Remove person">×</button>
     </div>
     <div class="pass"></div>
   </div>

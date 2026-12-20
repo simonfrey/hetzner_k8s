@@ -32,8 +32,10 @@ a { color: inherit; }
 :focus-visible { outline: 3px solid var(--volt); outline-offset: 2px; }
 
 /* ---- layout: configuration on top, then map + list ------------------------ */
-main { max-width: 1680px; margin: 0 auto; padding: var(--s3); display: grid; gap: var(--s3); }
-.panes { display: grid; gap: var(--s3); }
+/* minmax(0, 1fr): an auto grid track grows to its widest child (the SEO
+   matrix table), which pushed the whole page past the screen on phones. */
+main { max-width: 1680px; margin: 0 auto; padding: var(--s3); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); }
+.panes { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); }
 /* Phones and landscape phones: search, then either the map or the list
    (toggle in the sticky summary bar). A map in the middle of a long page
    catches every swipe on iOS, so the two never share the scroll. */
@@ -180,8 +182,8 @@ a.badge:hover::after { color: inherit; }
 .legend .dot.ink { background: var(--ink); margin-left: 6px; }
 
 /* ---- crawlable text below the tool: full width, columns -------------- */
-.seo { display: grid; gap: var(--s5); padding-top: var(--s5); border-top: 3px solid var(--ink); font-size: var(--t-sm); color: var(--ink-2); }
-@media (min-width: 900px) and (min-height: 560px) { .seo { grid-template-columns: 2fr 1fr; } }
+.seo { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s5); padding-top: var(--s5); border-top: 3px solid var(--ink); font-size: var(--t-sm); color: var(--ink-2); }
+@media (min-width: 900px) and (min-height: 560px) { .seo { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); } }
 .seo h2 { font-family: var(--display); font-weight: 900; text-transform: uppercase; font-size: var(--t-lg); line-height: 1.2; color: var(--ink); margin: 0 0 var(--s2); }
 .seo h3 { font-size: var(--t-sm); text-transform: uppercase; letter-spacing: .04em; margin: var(--s4) 0 var(--s2); color: var(--ink); }
 .seo p { margin: 0 0 var(--s2); }
@@ -217,7 +219,7 @@ footer p { margin: var(--s2) auto; }
 footer p:first-child { padding-top: var(--s4); color: var(--paper); font-weight: 600; }
 footer p:last-child { padding-bottom: var(--s4); }
 footer a { color: var(--volt); }
-.footer-links { display: grid; gap: var(--s5); padding-top: var(--s5); }
+.footer-links { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s5); padding-top: var(--s5); }
 @media (min-width: 900px) and (min-height: 560px) { .footer-links { grid-template-columns: 3fr 2fr; } }
 .compare-links h2 { margin: 0 0 var(--s2); color: var(--paper); font-family: var(--display); font-weight: 900; text-transform: uppercase; font-size: var(--t-base); }
 .compare-links ul { list-style: none; margin: 0; padding: 0; columns: 1; column-gap: var(--s5); }

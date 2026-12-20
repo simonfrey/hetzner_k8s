@@ -5,6 +5,7 @@
 /gympass/healthz     -> 200
 /gympass/sitemap.xml and the comparison pages -> rendered by seo.py
 """
+import hashlib
 import logging
 import mimetypes
 import os
@@ -28,6 +29,17 @@ class Handler(BaseHTTPRequestHandler):
     _site_key = None
     _site_lock = threading.Lock()
 
+    def template(self):
+        """index.html with ?v=<content hash> on app.js and style.css, so browsers
+        (iOS Safari keeps them a long time) load the new files after a deploy."""
+        with open(os.path.join(self.web_dir, "index.html"), encoding="utf-8") as f:
+            t = f.read()
+        for name in ("app.js", "style.css"):
+            with open(os.path.join(self.web_dir, name), "rb") as f:
+                v = hashlib.sha256(f.read()).hexdigest()[:10]
+            t = t.replace(f"{PREFIX}/{name}", f"{PREFIX}/{name}?v={v}")
+        return t
+
     def site(self):
         """seo.Site for the current studios.json and template; None while there is no data yet."""
         data = os.path.join(self.data_dir, "studios.json")
@@ -38,9 +50,7 @@ class Handler(BaseHTTPRequestHandler):
             return None
         with Handler._site_lock:
             if Handler._site_key != key:
-                with open(tpl, encoding="utf-8") as f:
-                    template = f.read()
-                Handler._site = seo.Site(read_json(data), template)
+                Handler._site = seo.Site(read_json(data), self.template())
                 Handler._site_key = key
             return Handler._site
 
@@ -49,7 +59,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(raw)))
-        self.send_header("Cache-Control", "public, max-age=300")
+        self.send_header("Cache-Control", "no-cache")
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(raw)
@@ -124,8 +134,7 @@ class Handler(BaseHTTPRequestHandler):
         site = self.site()
         if site is None and rel == "":
             # First start, no data yet: the overview still renders, the app shows the 503 of studios.json.
-            with open(os.path.join(self.web_dir, "index.html"), encoding="utf-8") as f:
-                site = seo.Site({"providers": {}, "cities": [], "categories": {}, "venues": []}, f.read())
+            site = seo.Site({"providers": {}, "cities": [], "categories": {}, "venues": []}, self.template())
         if site is None:
             return self._error(503, "data is being generated, try again in an hour")
         if rel == "sitemap.xml":

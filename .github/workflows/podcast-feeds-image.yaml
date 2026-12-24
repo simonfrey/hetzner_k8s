@@ -78,7 +78,7 @@ jobs:
 
           # Episodes link to their book reviews on the blog
           if [ -s docker/podcast-feeds/swpodcastfeed/blogposts.json ]; then
-            echo "$FEED" | grep -q "simon-frey.com/blog/" || { echo "FAIL: feed has no blog review links"; exit 1; }
+            grep -q "simon-frey.com/blog/" <<< "$FEED" || { echo "FAIL: feed has no blog review links"; exit 1; }
           fi
 
           echo "All smoke tests passed!"

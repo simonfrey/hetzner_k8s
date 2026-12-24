@@ -1,0 +1,29 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: wordpress-mu-plugins
+data:
+  # Keeps the backdated "Book Reviews" posts (Schwarz auf Weiß podcast) out of
+  # the main blog feed, which Buttondown polls for the newsletter. The reviews
+  # reach the newsletter one a week via a separate drip feed instead.
+  # Feeds that ask for a category explicitly (/blog/category/book-reviews/feed/)
+  # are left alone.
+  exclude-book-reviews-from-feed.php: |
+    <?php
+    /*
+     * Plugin Name: Exclude book reviews from main feed
+     */
+    add_action('pre_get_posts', function ($query) {
+        if (is_admin() || !$query->is_main_query() || !$query->is_feed()) {
+            return;
+        }
+        if ($query->is_category() || $query->is_tag() || $query->is_tax() || $query->is_author() || $query->is_search()) {
+            return;
+        }
+        $query->set('tax_query', [[
+            'taxonomy' => 'category',
+            'field'    => 'slug',
+            'terms'    => ['book-reviews'],
+            'operator' => 'NOT IN',
+        ]]);
+    });

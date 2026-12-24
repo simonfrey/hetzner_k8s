@@ -53,6 +53,10 @@ spec:
             - name: apache-config
               mountPath: /etc/apache2/conf-enabled/blog-alias.conf
               subPath: blog-alias.conf
+            - name: mu-plugins
+              mountPath: /var/www/html/wp-content/mu-plugins/exclude-book-reviews-from-feed.php
+              subPath: exclude-book-reviews-from-feed.php
+              readOnly: true
           resources:
             requests:
               cpu: 500m
@@ -67,3 +71,6 @@ spec:
         - name: apache-config
           configMap:
             name: wordpress-apache-config
+        - name: mu-plugins
+          configMap:
+            name: wordpress-mu-plugins

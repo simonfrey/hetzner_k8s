@@ -17,7 +17,9 @@ spec:
     spec:
       containers:
         - name: podcast-feeds
-          image: ghcr.io/simonfrey/hetzner_k8s/podcast-feeds:latest
+          # Pinned to the commit whose image build contains the feed changes; CI tags every
+          # build with its commit SHA. Bump this to roll out a new image.
+          image: ghcr.io/simonfrey/hetzner_k8s/podcast-feeds:ecfdc62db943bb3b557dc7603f104894d775714a
           ports:
             - containerPort: 80
           resources:

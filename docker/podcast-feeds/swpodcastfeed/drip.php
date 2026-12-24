@@ -41,5 +41,15 @@ echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
 <description><?= $e('<p>' . $p['verdict'] . '</p><p><a href="' . $e($p['url']) . '">Read the full review</a></p>') ?></description>
 </item>
 <?php endforeach; ?>
+<?php // Buttondown refuses to connect an empty feed, and items present when a feed is
+      // connected are never emailed. This permanent item, older than every drip date,
+      // keeps the feed connectable and is never sent. ?>
+<item>
+<title>About this feed</title>
+<link>https://simon-frey.com/blog/category/book-reviews/</link>
+<guid isPermaLink="false">swpodcast-drip-about</guid>
+<pubDate>Thu, 24 Dec 2026 00:00:00 +0000</pubDate>
+<description><?= $e('<p>One book review a week from the Schwarz auf Weiß podcast archive, starting January 2027.</p>') ?></description>
+</item>
 </channel>
 </rss>

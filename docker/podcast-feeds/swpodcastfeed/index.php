@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/blogposts.php';
 
 $createEpisodesFromStartDate = new DateTime('2023-12-20');
 /*
@@ -137,6 +138,9 @@ $feedContent = str_replace("https://feeds.transistor.fm/stylesheet.xsl","https:/
 $feedContent = str_replace("https://feeds.acast.com/public/shows/66c2f1cbbc2cd0e1690dd4b1","https://swpodcastfeed.simon-frey.com",$feedContent);
 $feedContent = str_replace("https://feed.swpodcast.de","https://swpodcastfeed.simon-frey.com",$feedContent);
 $feedContent = str_replace("/global/feed/rss.xslt","https://swpodcastfeed.simon-frey.com/stylesheet.xsl",$feedContent);
+
+// Link every episode to its book review on the blog
+$feedContent = addBlogLinksToFeed($feedContent, blogPostsByGuid(loadBlogPosts()));
 
 // Output the modified feed
 header("content-type: text/xml; charset=utf-8");

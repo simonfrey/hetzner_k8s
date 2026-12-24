@@ -69,6 +69,18 @@ jobs:
             exit 1
           fi
 
+          # Feeds must stay well-formed XML (a PHP warning would break them)
+          for path in / /archive.php /drip.php; do
+            curl -s -H "Host: swpodcastfeed.simon-frey.com" "http://localhost:8080$path" > /tmp/feed.xml
+            python3 -c "import sys, xml.dom.minidom; xml.dom.minidom.parse(sys.argv[1])" /tmp/feed.xml \
+              || { echo "FAIL: $path is not well-formed XML"; head -c 2000 /tmp/feed.xml; docker logs pf-test; exit 1; }
+          done
+
+          # Episodes link to their book reviews on the blog
+          if [ -s docker/podcast-feeds/swpodcastfeed/blogposts.json ]; then
+            echo "$FEED" | grep -q "simon-frey.com/blog/" || { echo "FAIL: feed has no blog review links"; exit 1; }
+          fi
+
           echo "All smoke tests passed!"
           docker rm -f pf-test
 

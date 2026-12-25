@@ -267,6 +267,37 @@ resource "kubernetes_secret" "browsh_basic_auth" {
   }
 }
 
+# --- crosspoint (CrossPoint Sync, crosspoint.tools.simon-frey.com) ---
+# One account from terraform.tfvars, created by the Deployment's init container;
+# public signup stays disabled (gitops/apps/crosspoint/).
+
+resource "kubernetes_namespace" "crosspoint" {
+  metadata {
+    name = "crosspoint"
+  }
+
+  depends_on = [helm_release.cilium]
+}
+
+# Encrypts stored connector logins and signs web sessions. Changing it makes
+# linked services unreadable, but a setup from 0 starts with an empty DB anyway.
+resource "random_id" "crosspoint_token_enc_key" {
+  byte_length = 32
+}
+
+resource "kubernetes_secret" "crosspoint_secrets" {
+  metadata {
+    name      = "crosspoint-secrets"
+    namespace = kubernetes_namespace.crosspoint.metadata[0].name
+  }
+
+  data = {
+    username      = var.crosspoint_username
+    password      = var.crosspoint_password
+    token-enc-key = random_id.crosspoint_token_enc_key.hex
+  }
+}
+
 # --- kwatch ---
 
 resource "kubernetes_namespace" "kwatch" {

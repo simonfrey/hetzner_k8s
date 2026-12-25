@@ -244,6 +244,20 @@ variable "gympass_noirdoc_api_key" {
   default     = ""
 }
 
+variable "crosspoint_username" {
+  description = "Username of the single CrossPoint Sync account (crosspoint.tools.simon-frey.com). Empty: no account is created."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "crosspoint_password" {
+  description = "Password of the single CrossPoint Sync account."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
 # ============================================================================
 # Private apps (optional)
 # ============================================================================

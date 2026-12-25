@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: crosspoint
+  namespace: crosspoint
+spec:
+  type: ClusterIP
+  selector:
+    app: crosspoint
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      protocol: TCP

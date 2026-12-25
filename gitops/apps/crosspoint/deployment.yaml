@@ -1,0 +1,130 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: crosspoint
+  namespace: crosspoint
+spec:
+  # Single replica: SQLite on a ReadWriteOnce volume.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: crosspoint
+  template:
+    metadata:
+      labels:
+        app: crosspoint
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000 # "node" user of the image
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # Creates the single account from the Terraform secret, so a setup from 0
+        # needs no manual signup. The server runs here briefly on localhost with
+        # registration open; the main container always has it disabled.
+        # An existing account (HTTP 402) is left as it is.
+        - name: create-account
+          image: ghcr.io/crosspoint-reader/crosspoint-sync:v0.5.1
+          command:
+            - sh
+            - -c
+            - |
+              set -eu
+              if [ -z "${CP_USERNAME}" ] || [ -z "${CP_PASSWORD}" ]; then
+                echo "no account configured, skipping"; exit 0
+              fi
+              REGISTRATION_DISABLED=false LISTEN_ADDRESS=127.0.0.1 PORT=8081 node dist/index.js &
+              pid=$!
+              i=0
+              until wget -qO- http://127.0.0.1:8081/healthz >/dev/null 2>&1; do
+                i=$((i+1)); [ "$i" -lt 60 ] || { echo "server did not start"; exit 1; }
+                sleep 1
+              done
+              node -e '
+                fetch("http://127.0.0.1:8081/users/create", {
+                  method: "POST",
+                  headers: { "content-type": "application/json" },
+                  body: JSON.stringify({ username: process.env.CP_USERNAME, password: process.env.CP_PASSWORD }),
+                }).then(async (r) => {
+                  if (r.status === 201) console.log("account created");
+                  else if (r.status === 402) console.log("account exists");
+                  else { console.error("create failed", r.status, await r.text()); process.exit(1); }
+                }).catch((e) => { console.error(e); process.exit(1); });
+              '
+              kill "$pid"; wait "$pid" || true
+          env:
+            - name: CP_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: crosspoint-secrets
+                  key: username
+            - name: CP_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: crosspoint-secrets
+                  key: password
+            - name: TOKEN_ENC_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: crosspoint-secrets
+                  key: token-enc-key
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      containers:
+        - name: crosspoint
+          image: ghcr.io/crosspoint-reader/crosspoint-sync:v0.5.1
+          env:
+            - name: REGISTRATION_DISABLED
+              value: "true"
+            # Traefik terminates TLS and overwrites X-Forwarded-Proto.
+            - name: TRUST_PROXY
+              value: "true"
+            - name: TOKEN_ENC_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: crosspoint-secrets
+                  key: token-enc-key
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 30
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+          resources:
+            requests:
+              cpu: 20m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: crosspoint-data

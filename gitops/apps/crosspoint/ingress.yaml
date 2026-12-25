@@ -1,0 +1,25 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: crosspoint
+  namespace: crosspoint
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    traefik.ingress.kubernetes.io/router.middlewares: crosspoint-redirect-https@kubernetescrd,crosspoint-hsts@kubernetescrd
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts:
+        - crosspoint.tools.simon-frey.com
+      secretName: crosspoint-tls
+  rules:
+    - host: crosspoint.tools.simon-frey.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: crosspoint
+                port:
+                  number: 8080

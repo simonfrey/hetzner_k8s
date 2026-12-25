@@ -16,6 +16,8 @@ Keyboard-driven outliner at https://list.tools.simon-frey.com, a self-hosted rep
 
    It asks for the Checkvist email and Remote API key. The API has no file download, so it prints a link to every item with files.
 
+`POST /import_checkvist` does the same for one list, `{"list": ..., "tasks": [...]}` as returned by Checkvist, from a logged-in browser only.
+
 ## API
 
 Same paths and JSON as the [Checkvist API](https://checkvist.com/auth/api): login and refresh, checklists, tasks, import, tags, close/invalidate/reopen, comments. Send an API key as `Authorization: Bearer <key>`, or use the Checkvist login with the key as `remote_key`. Bodies can be form data or JSON.

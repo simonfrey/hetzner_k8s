@@ -110,6 +110,9 @@ func readParams(w http.ResponseWriter, r *http.Request) (params, error) {
 		return p, nil // uploads are streamed by their handler
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+	if r.URL.Path == "/import_checkvist" {
+		return p, nil // read by its handler
+	}
 	if ct == "application/json" {
 		d := json.NewDecoder(r.Body)
 		d.UseNumber()
@@ -259,6 +262,7 @@ func (a *App) handler() http.Handler {
 	h("PUT /checklists/{id}", user, a.updateList)
 	h("DELETE /checklists/{id}", user, a.deleteList)
 	h("GET /checklists/{id}/changes", user, a.getChanges)
+	h("POST /import_checkvist", webcfg, a.importJSON)
 	h("GET /changes", user, func(q *req) (any, error) { return a.changes(q, 0) })
 	h("GET /search", user, a.search)
 	h("GET /due_tasks", user, func(q *req) (any, error) {

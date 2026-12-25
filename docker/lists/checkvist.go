@@ -145,6 +145,26 @@ func importCheckvist(args []string) error {
 	return nil
 }
 
+// importJSON takes one list as Checkvist returns it: {"list": ..., "tasks": [...]}.
+// For an import through the browser, without a Checkvist API key.
+func (a *App) importJSON(q *req) (any, error) {
+	var in struct {
+		List  cvList   `json:"list"`
+		Tasks []cvTask `json:"tasks"`
+	}
+	if err := json.NewDecoder(q.r.Body).Decode(&in); err != nil {
+		return nil, badRequest("invalid JSON: " + err.Error())
+	}
+	if in.List.ID <= 0 || strings.TrimSpace(in.List.Name) == "" {
+		return nil, badRequest("list id or name is missing")
+	}
+	done, err := a.st.importList(in.List, in.Tasks)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"id": in.List.ID, "imported": done, "items": len(in.Tasks)}, nil
+}
+
 func (s *Store) importList(l cvList, ts []cvTask) (bool, error) {
 	done := false
 	err := s.tx(func(tx *sql.Tx) error {

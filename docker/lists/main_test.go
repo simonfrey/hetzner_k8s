@@ -319,6 +319,20 @@ func TestAccess(t *testing.T) {
 	e.form("POST", "/checklists", "checklist[name]=x", 403, nil)
 	e.tok = ""
 	browser("POST", "/session", "username=simon&password="+key.Key, own, "", 401, nil)
+	imp := `{"list":{"id":500,"name":"Imported","public":true},"tasks":[{"id":9001,"parent_id":0,"position":1,"content":"x","status":0}]}`
+	browser("POST", "/import_checkvist", imp, "https://evil.example", cookie, 401, nil)
+	var res struct{ Imported bool }
+	for _, want := range []bool{true, false} {
+		if browser("POST", "/import_checkvist", imp, own, cookie, 200, &res); res.Imported != want {
+			t.Fatal("import", res, want)
+		}
+	}
+	e.tok = tok
+	e.form("POST", "/import_checkvist", imp, 403, nil)
+	if got := e.order(500); got != "x:1:0" {
+		t.Fatal(got)
+	}
+	e.tok = ""
 	browser("DELETE", "/api_keys/"+p(key.ID), "", own, cookie, 200, nil)
 	e.tok = tk.Token
 	e.form("GET", "/checklists.json", "", 401, nil)

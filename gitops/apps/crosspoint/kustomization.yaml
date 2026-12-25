@@ -1,0 +1,14 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: crosspoint
+resources:
+  - pvc.yaml
+  - deployment.yaml
+  - service.yaml
+  - middleware.yaml
+  - ingress.yaml
+# The name gets a content hash, so a change to the script rolls the pod.
+configMapGenerator:
+  - name: reads-sync
+    files:
+      - reads-sync.mjs

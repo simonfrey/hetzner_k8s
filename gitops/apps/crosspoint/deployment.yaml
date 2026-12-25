@@ -124,7 +124,46 @@ spec:
             limits:
               cpu: "1"
               memory: 512Mi
+        # Saves every entry of simon-frey.com/links/category/reads to CrossPaper
+        # (reads-sync.mjs), every 30 minutes; state in /data/reads-sync.json.
+        - name: reads-sync
+          image: ghcr.io/crosspoint-reader/crosspoint-sync:0.5.1
+          command: ["node", "/sync/reads-sync.mjs"]
+          env:
+            - name: INTERVAL_MINUTES
+              value: "30"
+            - name: CP_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: crosspoint-secrets
+                  key: username
+            - name: CP_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: crosspoint-secrets
+                  key: password
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: reads-sync
+              mountPath: /sync
+              readOnly: true
+          resources:
+            requests:
+              cpu: 5m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
       volumes:
+        - name: reads-sync
+          configMap:
+            name: reads-sync
         - name: data
           persistentVolumeClaim:
             claimName: crosspoint-data

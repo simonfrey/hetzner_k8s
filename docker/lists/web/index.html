@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lists</title>
+<link rel="icon" href="/static/icon.svg">
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/custom.css">
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+<header class="topbar">
+  <input id="filter" type="search" placeholder="Find in list  /" autocomplete="off" aria-label="Find in list">
+  <button data-act="lists">Lists</button>
+  <button data-act="due">Due</button>
+  <span class="spacer"></span>
+  <span id="sync" role="status"></span>
+  <button data-act="help" aria-label="Keyboard shortcuts">?</button>
+  <button data-act="settings">Settings</button>
+</header>
+<h1 id="title"></h1>
+<main id="content" class="content" tabindex="-1"></main>
+<div id="toast" role="alert"></div>
+<dialog id="dlg"></dialog>
+<input id="file" type="file" multiple hidden>
+</body>
+</html>

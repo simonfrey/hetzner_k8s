@@ -1,0 +1,59 @@
+# Lists
+
+Keyboard-driven outliner at https://list.tools.simon-frey.com, a self-hosted replacement for Checkvist. One Go binary with SQLite; the page is built in and loads nothing from other hosts.
+
+- Log in as `simon` with `terraform output -raw lists_password`.
+- `?` shows all shortcuts, `Shift Shift` all commands.
+- API keys, webhooks and custom CSS are under Settings.
+
+## First setup
+
+1. `terraform apply` creates the namespace, password and S3 key. Do this before ArgoCD syncs the new manifests.
+2. Push. CI builds the image. A new GHCR package is private at first: make it public once, like the others.
+3. Copy the lists from Checkvist (reads only; ids stay the same; lists that already exist are skipped):
+
+       kubectl -n lists exec -it deploy/lists -- /lists import-checkvist
+
+   It asks for the Checkvist email and Remote API key. The API has no file download, so it prints a link to every item with files.
+
+## API
+
+Same paths and JSON as the [Checkvist API](https://checkvist.com/auth/api): login and refresh, checklists, tasks, import, tags, close/invalidate/reopen, comments. Send an API key as `Authorization: Bearer <key>`, or use the Checkvist login with the key as `remote_key`. Bodies can be form data or JSON.
+
+Not there: XML, `repeat`, assignees, `replace_existing` and OPML in imports, list roles, public lists. Nothing can be read without a login; `checklist[public]=1` is refused.
+
+`LISTS_SITE_KEY` (from Terraform) is the key of simon-frey.com/links. It can only read the items of the list in `LISTS_SITE_LIST`.
+
+Additional:
+
+| Call | What it does |
+|---|---|
+| `GET /checklists/ID/changes?since=REV` | Changed items and `removed` ids since `REV` (start with 0), plus the new `rev` |
+| `GET /changes?since=REV` | The same over all lists |
+| `GET /search?q=words` | Open items in all lists, `&closed=1` for all |
+| `GET /due_tasks` | Open items with a due date |
+| `POST /checklists/ID/tasks/TID/attachments` | Upload, multipart field `file`, up to 100 MB |
+| `DELETE /checklists/ID/tasks/TID/attachments/AID` | Remove a file |
+| `GET /attachments/AID` | Download |
+| `POST /checklists/ID/tasks/TID/restore` | Undo a delete (30 days) |
+| `POST /checklists/ID/tasks/TID/move` | To another list, `to_checklist_id` |
+| `GET, POST /webhooks`, `DELETE /webhooks/HID` | `url`, optional `checklist_id` |
+
+Creating and changing items also accepts `after_id` (0 = first) instead of `task[position]`.
+
+Webhooks get a POST with `event`, `rev`, `tasks` and `removed`. `X-Lists-Signature` is `sha256=` plus the HMAC-SHA256 of the body with the secret shown at creation. Delivery is at least once and repeated until it succeeds.
+
+## Custom CSS
+
+The body has the id `list_<id>` (or `due`). Items are `.task` with `.closed`, `.invalid`, `.selected`, `.dueOverdue`, `.dueToday`, `.dueAsap`, `.dueFuture`. Example, hiding future items in one list: `#list_123 .dueFuture { display: none }`.
+
+## Files and backups
+
+Both are in the private bucket `lists` of the simon-frey.com MinIO, reachable only through the app. The database is backed up daily, the last 30 are kept, and the newest is restored when the volume is empty. MinIO runs in the same cluster: this covers a lost app volume, not the loss of both volumes.
+
+## Development
+
+    go test ./...
+    LISTS_ADDR=127.0.0.1:8099 LISTS_PASSWORD=local-test-only LISTS_DATA_DIR=/tmp/lists LISTS_BLOB_DIR=/tmp/lists-files LISTS_INSECURE_COOKIE=true go run .
+
+(`/tmp/lists` must exist.)

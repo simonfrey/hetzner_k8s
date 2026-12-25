@@ -1,0 +1,63 @@
+name: Lists Image
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docker/lists/**"
+      - ".github/workflows/lists-image.yaml"
+  pull_request:
+    paths:
+      - "docker/lists/**"
+      - ".github/workflows/lists-image.yaml"
+  workflow_dispatch:
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      # The Dockerfile runs the unit tests during the build.
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: docker/lists
+          load: true
+          tags: lists:test
+
+      - name: Smoke test
+        run: |
+          set -euo pipefail
+          docker run -d --name lists-test --read-only -v /data -p 8080:8080 -e LISTS_PASSWORD=smoke-test-only lists:test
+          sleep 3
+          check() { s=$(curl -s -o /dev/null -w "%{http_code}" "http://localhost:8080$1"); echo "$1 -> $s"; [ "$s" = "$2" ] || { docker logs lists-test; exit 1; }; }
+          check /healthz 200
+          check / 200
+          check /static/app.js 200
+          check /checklists.json 401
+          curl -sf -u simon:smoke-test-only -d 'checklist[name]=Smoke' http://localhost:8080/checklists.json | grep '"name":"Smoke"'
+          docker rm -f lists-test
+
+      - name: Login to GHCR
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push to GHCR
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/build-push-action@v6
+        with:
+          context: docker/lists
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository }}/lists:latest
+            ghcr.io/${{ github.repository }}/lists:${{ github.sha }}

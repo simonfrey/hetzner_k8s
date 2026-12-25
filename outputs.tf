@@ -114,6 +114,12 @@ output "website_deploy_key_public" {
   value       = var.enable_website ? tls_private_key.website_deploy_key[0].public_key_openssh : null
 }
 
+output "lists_password" {
+  description = "Password for https://list.tools.simon-frey.com (username: simon)"
+  value       = var.enable_website ? random_password.lists[0].result : null
+  sensitive   = true
+}
+
 output "minio_root_password" {
   description = "MinIO root password"
   value       = var.enable_website ? random_password.minio_root[0].result : null

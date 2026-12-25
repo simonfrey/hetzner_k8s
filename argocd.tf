@@ -298,6 +298,81 @@ resource "kubernetes_secret" "crosspoint_secrets" {
   }
 }
 
+# --- lists (outliner, list.tools.simon-frey.com) ---
+# Needs the MinIO of simon-frey.com for attachments and backups, so it is only
+# deployed together with the website.
+
+resource "kubernetes_namespace" "lists" {
+  count = var.enable_website ? 1 : 0
+
+  metadata {
+    name = "lists"
+  }
+
+  depends_on = [helm_release.cilium]
+}
+
+resource "random_password" "lists" {
+  count   = var.enable_website ? 1 : 0
+  length  = 24
+  special = false
+}
+
+resource "random_password" "lists_s3" {
+  count   = var.enable_website ? 1 : 0
+  length  = 32 # MinIO allows at most 40
+  special = false
+}
+
+# simon-frey.com/links reads its list with this key. It opens that list only.
+resource "random_password" "lists_links" {
+  count   = var.enable_website ? 1 : 0
+  length  = 40
+  special = false
+}
+
+resource "kubernetes_secret" "lists_links" {
+  count = var.enable_website ? 1 : 0
+
+  metadata {
+    name      = "lists-links"
+    namespace = kubernetes_namespace.simon_frey_com[0].metadata[0].name
+  }
+
+  data = {
+    key = random_password.lists_links[0].result
+  }
+}
+
+resource "kubernetes_secret" "lists_secrets" {
+  count = var.enable_website ? 1 : 0
+
+  metadata {
+    name      = "lists-secrets"
+    namespace = kubernetes_namespace.lists[0].metadata[0].name
+  }
+
+  data = {
+    password      = random_password.lists[0].result
+    s3-secret-key = random_password.lists_s3[0].result
+    links-key     = random_password.lists_links[0].result
+  }
+}
+
+# Same key for the job that creates the bucket and its user in MinIO.
+resource "kubernetes_secret" "lists_s3" {
+  count = var.enable_website ? 1 : 0
+
+  metadata {
+    name      = "lists-s3"
+    namespace = kubernetes_namespace.simon_frey_com[0].metadata[0].name
+  }
+
+  data = {
+    secret-key = random_password.lists_s3[0].result
+  }
+}
+
 # --- kwatch ---
 
 resource "kubernetes_namespace" "kwatch" {

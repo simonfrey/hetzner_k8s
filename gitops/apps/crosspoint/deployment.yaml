@@ -30,7 +30,7 @@ spec:
         # registration open; the main container always has it disabled.
         # An existing account (HTTP 402) is left as it is.
         - name: create-account
-          image: ghcr.io/crosspoint-reader/crosspoint-sync:v0.5.1
+          image: ghcr.io/crosspoint-reader/crosspoint-sync:0.5.1
           command:
             - sh
             - -c
@@ -83,7 +83,7 @@ spec:
               mountPath: /data
       containers:
         - name: crosspoint
-          image: ghcr.io/crosspoint-reader/crosspoint-sync:v0.5.1
+          image: ghcr.io/crosspoint-reader/crosspoint-sync:0.5.1
           env:
             - name: REGISTRATION_DISABLED
               value: "true"

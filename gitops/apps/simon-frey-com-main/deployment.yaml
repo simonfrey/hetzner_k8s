@@ -58,6 +58,15 @@ spec:
           env:
             - name: LINKS_CACHE_DIR
               value: /srv/links-cache
+            # The link list, from the lists app (gitops/apps/lists)
+            - name: LINKS_LIST_URL
+              value: http://lists.lists.svc.cluster.local:8080/checklists/739461/tasks.json
+            - name: LINKS_LIST_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: lists-links
+                  key: key
+                  optional: true
           volumeMounts:
             - name: site-content
               mountPath: /srv/site

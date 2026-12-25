@@ -1,0 +1,99 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lists
+  namespace: lists
+spec:
+  # Single replica: SQLite on a ReadWriteOnce volume.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: lists
+  template:
+    metadata:
+      labels:
+        app: lists
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: lists
+          image: ghcr.io/simonfrey/hetzner_k8s/lists:3ca1259e04f3aba2b615870931dc75a089e0d6ad # docker/lists
+          env:
+            - name: LISTS_USERNAME
+              value: simon
+            - name: LISTS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: lists-secrets
+                  key: password
+            # Lets simon-frey.com/links read its list, and nothing else.
+            - name: LISTS_SITE_LIST
+              value: "739461"
+            - name: LISTS_SITE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: lists-secrets
+                  key: links-key
+            # Attachments and daily database backups: private bucket "lists" in
+            # the MinIO of simon-frey.com (gitops/apps/simon-frey-com-files).
+            # With an empty volume the newest backup is restored at the start.
+            - name: S3_ENDPOINT
+              value: http://minio-api.simon-frey-com.svc.cluster.local:9000
+            - name: S3_BUCKET
+              value: lists
+            - name: S3_ACCESS_KEY
+              value: lists
+            - name: S3_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: lists-secrets
+                  key: s3-secret-key
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          # Waits up to 5 minutes for the backup storage on a setup from 0.
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+            failureThreshold: 72
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 30
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+          resources:
+            requests:
+              cpu: 10m
+              memory: 48Mi
+            limits:
+              cpu: "1"
+              memory: 256Mi
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: lists-data

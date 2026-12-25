@@ -54,8 +54,8 @@ Terraform creates `kubernetes_secret` and `kubernetes_config_map` resources. Arg
 
 ## Document decisions
 
-All decisions you or your users make should be documented in the git repository. This includes any changes to the infrastructure, any issues encountered, and how they were resolved. T
-Write decisions in chronological order with a date into the DECISIONS.md.
+All decisions you or your users make should be documented in DECISIONS.md (local, see below). This includes any changes to the infrastructure, any issues encountered, and how they were resolved.
+Write decisions in chronological order with a date into the DECISIONS.md. DECISIONS.md is gitignored and stays local only (it holds too much internal detail for this public repo); never commit it.
 
 ### Secrecy
 Make sure that you never commit any secrets to the git, as I am publishing this repo to the general internet and the people should not get access to my services

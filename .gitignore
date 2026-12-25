@@ -54,3 +54,6 @@ talosconfig
 # Temporary files
 tmp/
 temp/
+
+# Decision log: local only, it has too much internal detail for a public repo
+DECISIONS.md

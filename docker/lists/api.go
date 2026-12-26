@@ -1,7 +1,11 @@
 package main
 
 import (
+	"bytes"
+	"compress/gzip"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,6 +29,24 @@ type App struct {
 	wake   chan struct{}
 	mu     sync.Mutex
 	fails  map[string]*failure
+
+	running map[string]bool // changes being saved right now, by X-Op-Id
+	version string          // of the page, see newApp
+}
+
+func newApp(st *Store, blobs Blobs) *App {
+	static, _ := fs.Sub(webFS, "web")
+	h := sha256.New()
+	fs.WalkDir(static, ".", func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			b, _ := fs.ReadFile(static, p)
+			fmt.Fprintf(h, "%s %d ", p, len(b))
+			h.Write(b)
+		}
+		return nil
+	})
+	return &App{st: st, blobs: blobs, static: static, wake: make(chan struct{}, 1), fails: map[string]*failure{},
+		running: map[string]bool{}, version: hex.EncodeToString(h.Sum(nil))[:16]}
 }
 
 const (
@@ -204,6 +226,9 @@ func (a *App) api(level int, f apiFunc) http.HandlerFunc {
 			if level != open && write && q.id.readOnly {
 				return nil, httpError{403, "this API key is read-only"}
 			}
+			if op := r.Header.Get("X-Op-Id"); op != "" && write && q.id.kind == "web" {
+				return a.once(op, func() (any, error) { return f(q) })
+			}
 			v, err := f(q)
 			if err == nil && write {
 				a.notify()
@@ -232,8 +257,53 @@ func (a *App) api(level int, f apiFunc) http.HandlerFunc {
 		} else {
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		}
-		w.Write(mustJSON(v))
+		b := mustJSON(v)
+		if len(b) > 2000 && strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+			w.Header().Set("Content-Encoding", "gzip")
+			w.Header().Set("Vary", "Accept-Encoding")
+			z, _ := gzip.NewWriterLevel(w, gzip.BestSpeed)
+			defer z.Close()
+			z.Write(b)
+			return
+		}
+		w.Write(b)
 	}
+}
+
+// once runs a change of the page only one time. The page repeats a change when
+// the connection broke before the answer arrived, and then gets the first answer.
+func (a *App) once(op string, f func() (any, error)) (any, error) {
+	if len(op) > 64 {
+		return nil, badRequest("X-Op-Id is too long")
+	}
+	a.mu.Lock()
+	busy := a.running[op]
+	a.running[op] = true
+	a.mu.Unlock()
+	if busy {
+		return nil, httpError{503, "still working on this change"}
+	}
+	defer func() {
+		a.mu.Lock()
+		delete(a.running, op)
+		a.mu.Unlock()
+	}()
+	var answer []byte
+	err := a.st.db.QueryRow(`SELECT answer FROM ops WHERE id=?`, op).Scan(&answer)
+	if err == nil {
+		return json.RawMessage(answer), nil
+	} else if err != sql.ErrNoRows {
+		return nil, err
+	}
+	v, err := f()
+	if err != nil {
+		return nil, err
+	}
+	a.notify()
+	if _, err := a.st.db.Exec(`INSERT INTO ops VALUES(?,?,?)`, op, mustJSON(v), now()); err != nil {
+		log.Printf("change %s is saved, but not its answer: %v", op, err)
+	}
+	return v, nil
 }
 
 type paramsKey struct{}
@@ -253,6 +323,8 @@ func (a *App) handler() http.Handler {
 	mux.HandleFunc("GET /{$}", page)
 	mux.HandleFunc("GET /due", page)
 	mux.HandleFunc("GET /static/{file}", func(w http.ResponseWriter, r *http.Request) { a.asset(w, r, r.PathValue("file")) })
+	// At the top level, so that it may serve all pages.
+	mux.HandleFunc("GET /sw.js", func(w http.ResponseWriter, r *http.Request) { a.asset(w, r, "sw.js") })
 	mux.HandleFunc("GET /custom.css", a.customCSS)
 	h("PUT /custom_css", webcfg, a.saveCSS)
 	h("GET /custom_css", webcfg, func(*req) (any, error) {
@@ -353,7 +425,14 @@ func (a *App) asset(w http.ResponseWriter, r *http.Request, name string) {
 		http.NotFound(w, r)
 		return
 	}
-	w.Header().Set("Content-Type", mime.TypeByExtension(path.Ext(name)))
+	ct := mime.TypeByExtension(path.Ext(name))
+	if path.Ext(name) == ".webmanifest" {
+		ct = "application/manifest+json"
+	}
+	if name == "sw.js" { // a changed page is a changed sw.js, which makes browsers update
+		b = bytes.Replace(b, []byte("VERSION"), []byte(a.version), 1)
+	}
+	w.Header().Set("Content-Type", ct)
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Write(b)
 }

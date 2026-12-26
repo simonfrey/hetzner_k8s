@@ -6,7 +6,6 @@ import (
 	"embed"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -92,8 +91,7 @@ func serve() error {
 		return err
 	}
 	defer st.db.Close()
-	static, _ := fs.Sub(webFS, "web")
-	app := &App{st: st, blobs: blobs, static: static, wake: make(chan struct{}, 1), fails: map[string]*failure{}}
+	app := newApp(st, blobs)
 	go app.webhookLoop(ctx)
 	go app.dailyLoop(ctx)
 

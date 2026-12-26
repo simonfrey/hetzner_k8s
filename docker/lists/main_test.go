@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"io"
-	"io/fs"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -34,8 +33,7 @@ func setup(t *testing.T) *env2 {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.db.Close() })
-	static, _ := fs.Sub(webFS, "web")
-	a := &App{st: st, blobs: dirBlobs(t.TempDir()), static: static, wake: make(chan struct{}, 1), fails: map[string]*failure{}}
+	a := newApp(st, dirBlobs(t.TempDir()))
 	e := &env2{t: t, a: a, h: a.handler()}
 	var r struct{ Token string }
 	e.form("POST", "/auth/login.json?version=2", "username=simon&remote_key=test-password-123", 200, &r)
@@ -629,5 +627,57 @@ func TestMigrateKeys(t *testing.T) {
 			t.Fatal(id, ok, n)
 		}
 		st.db.Close()
+	}
+}
+
+// A change that is sent twice, because the first answer got lost, counts once.
+func TestOnce(t *testing.T) {
+	e := setup(t)
+	l := e.newList()
+	web, _ := e.a.newToken(identity{kind: "web"})
+	post := func(op string, want int) (x Task) {
+		r := httptest.NewRequest("POST", "https://lists.example/checklists/"+p(l)+"/tasks", strings.NewReader(`{"task":{"content":"a"}}`))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Origin", "https://lists.example")
+		r.Header.Set("Cookie", cookieName+"="+web)
+		r.Header.Set("X-Op-Id", op)
+		e.do(r, want, &x)
+		return
+	}
+	a, b := post("one", 200), post("one", 200)
+	if a.ID == 0 || a.ID != b.ID {
+		t.Fatal(a.ID, b.ID)
+	}
+	if c := post("two", 200); c.ID == a.ID {
+		t.Fatal("other change got the old answer")
+	}
+	e.a.running["three"] = true
+	post("three", 503)
+	if got := e.order(l); got != "a:1:0 a:2:0" {
+		t.Fatal(got)
+	}
+}
+
+func TestPageFiles(t *testing.T) {
+	e := setup(t)
+	e.tok = ""
+	w := e.do(httptest.NewRequest("GET", "/sw.js", nil), 200, nil)
+	js := w.Body.String()
+	if strings.Contains(js, "VERSION") || !strings.Contains(js, e.a.version) {
+		t.Fatal("sw.js has no version")
+	}
+	// Everything the service worker stores must exist, or offline use breaks.
+	n := 0
+	for _, s := range strings.Split(js, "'") {
+		if strings.HasPrefix(s, "/static/") && s != "/static/" {
+			e.do(httptest.NewRequest("GET", s, nil), 200, nil)
+			n++
+		}
+	}
+	if n < 5 {
+		t.Fatal(n)
+	}
+	if ct := e.do(httptest.NewRequest("GET", "/static/app.webmanifest", nil), 200, nil).Header().Get("Content-Type"); ct != "application/manifest+json" {
+		t.Fatal(ct)
 	}
 }

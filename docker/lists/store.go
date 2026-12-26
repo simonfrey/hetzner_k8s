@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS attachments(
   name TEXT NOT NULL, content_type TEXT NOT NULL, size INTEGER NOT NULL, key TEXT NOT NULL, created_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS attachments_task ON attachments(task_id);
 CREATE TABLE IF NOT EXISTS orphans(key TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS ops(id TEXT PRIMARY KEY, answer BLOB NOT NULL, created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS tokens(hash TEXT PRIMARY KEY, kind TEXT NOT NULL, created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS api_keys(
   id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, hash TEXT NOT NULL UNIQUE,
@@ -858,6 +859,9 @@ func (s *Store) purge() ([]string, error) {
 			return err
 		}
 		if _, err := tx.Exec(`DELETE FROM tokens WHERE created_at<?`, now()-90*86400); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM ops WHERE created_at<?`, old); err != nil {
 			return err
 		}
 		rows, err := tx.Query(`SELECT key FROM orphans`)

@@ -55,6 +55,16 @@ Creating and changing items also accepts `after_id` (0 = first) instead of `task
 
 Webhooks get a POST with `event`, `rev`, `tasks` and `removed`. `X-Lists-Signature` is `sha256=` plus the HMAC-SHA256 of the body with the secret shown at creation. Delivery is at least once and repeated until it succeeds.
 
+## Offline and as an app
+
+The page works without a connection and can be installed: in iOS Safari Share > Add to Home Screen, in Chrome the install button in the address bar. On touch screens there is a bar with the most used actions; tapping the selected item edits it.
+
+- `web/sw.js` keeps the page itself, `web/store.js` keeps all lists in IndexedDB. The page always shows this copy plus the changes that are not sent yet.
+- Changes are stored on the device first and sent in order. Each has an `X-Op-Id`, so one that is sent twice counts once (kept 30 days in the table `ops`; only for browser sessions).
+- If two devices change the same field, the last one to be sent wins. A new item whose parent is gone goes to the end of the list. Texts the server refuses are shown and can be copied.
+- With a connection only: creating, renaming, archiving and deleting lists, Settings, opening attached files. Pasted outlines and new files are stored and appear once sent.
+- Logging out removes everything from the device.
+
 ## Sharing from iOS
 
 With the app [Scriptable](https://scriptable.app/):

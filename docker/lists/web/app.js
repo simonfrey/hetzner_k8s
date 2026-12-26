@@ -14,71 +14,18 @@ let folded = new Set(), hideClosed = true;
 let query = '';
 let edit = null;            // {id, isNew, el, parse}
 let undoStack = [];
-let tempId = -1;
-let view = 'list';          // list | due | login
-const real = new Map();     // temporary id -> id from the server
-const rid = id => real.get(id) ?? id;
+let view = 'start';         // start | list | due | login
 
 const childrenOf = id => kids.get(id) || [];
 const setKids = (p, a) => a.length ? kids.set(p, a) : kids.delete(p);
 
-// ---------- server ----------
-async function api(method, path, body) {
-  const o = { method, headers: { Accept: 'application/json' } };
-  if (body instanceof FormData) o.body = body;
-  else if (body) { o.body = JSON.stringify(body); o.headers['Content-Type'] = 'application/json'; }
-  let r;
-  try { r = await fetch(path, o); } catch { throw Object.assign(new Error('No connection to the server'), { offline: true }); }
-  const v = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(v.error || 'HTTP ' + r.status), { status: r.status });
-  return v;
-}
 const listURL = () => `/checklists/${list.id}`;
 // On the due page items belong to different lists.
-const taskURL = id => `/checklists/${view === 'due' ? tasks.get(id).checklist_id : list.id}/tasks/${rid(id)}`;
-
-// Edits show at once and are sent one after the other. While offline they wait.
-let queue = [], sending = false;
-function send(fn) { queue.push(fn); status(); pump(); }
-async function pump() {
-  if (sending) return;
-  sending = true;
-  while (queue.length) {
-    try { await queue[0](); queue.shift(); }
-    catch (e) {
-      if (e.offline || e.status >= 502) { status('Offline, ' + queue.length + ' unsaved'); await new Promise(r => setTimeout(r, 3000)); continue; }
-      queue = []; undoStack = [];
-      toast('Not saved: ' + e.message);
-      sending = false; status();
-      if (e.status === 401) return showLogin();
-      if (view === 'list') return openList(list.id, { keep: true });
-      return;
-    }
-    status();
-  }
-  sending = false;
-  if (view === 'due') goDue(false); else pull();
-}
-function status(s) { $('#sync').textContent = s ?? (queue.length ? 'Saving…' : ''); }
-addEventListener('beforeunload', e => { if (queue.length || (edit && edit.el.value !== edit.before)) e.preventDefault(); });
-
-let pulling = false;
-async function pull() {
-  if (view !== 'list' || !list || queue.length || pulling) return;
-  pulling = true;
-  const id = list.id;
-  try {
-    const c = await api('GET', `/checklists/${id}/changes.json?since=${rev}`);
-    if (view !== 'list' || list.id !== id || queue.length) return; // newer edits: the next pull gets it all
-    rev = c.rev;
-    if (!c.tasks.length && !c.removed.length) return;
-    for (const t of c.tasks) tasks.set(t.id, t);
-    for (const r of c.removed) tasks.delete(r);
-    rebuild(); render();
-  } catch (e) { if (e.status === 401) showLogin(); } finally { pulling = false; }
-}
-setInterval(() => { if (!document.hidden) pull(); }, 10000);
-addEventListener('focus', () => pull());
+const listOf = id => view === 'due' ? tasks.get(id).checklist_id : list.id;
+const touch = matchMedia('(pointer: coarse)').matches;
+addEventListener('beforeunload', e => { if (edit && edit.el.value !== edit.before) e.preventDefault(); });
+// iOS may close a page in the background at any time.
+document.addEventListener('visibilitychange', () => { if (document.hidden && touch && edit) finish(true); });
 
 function rebuild() {
   kids = new Map();
@@ -122,28 +69,34 @@ function undo() {
 function place(id, parent, after) {
   const t = tasks.get(id), p0 = t.parent_id, a0 = before(id);
   if (p0 === parent && a0 === after) return;
-  detach(id); attach(id, parent, after); rollUp(p0); rollUp(parent);
+  const op = { kind: 'place', list: list.id, id, parent, after };
+  replay(op, list.id);
   if (edit && edit.isNew && edit.id === id) return; // sent together with its text
-  send(() => api('PUT', taskURL(id), { task: { parent_id: rid(parent) }, after_id: rid(after) }));
+  send(op);
   remember(() => tasks.has(rid(id)) && place(rid(id), rid(p0), rid(a0)));
 }
-function change(id, fields, local, old) {
-  Object.assign(tasks.get(id), local);
-  send(() => api('PUT', taskURL(id), fields));
-  if (old) remember(() => tasks.has(rid(id)) && change(rid(id), old.fields, old.local));
+function change(id, body, local, old) {
+  const op = { kind: 'put', list: listOf(id), id, body, local };
+  replay(op); send(op);
+  if (old) remember(() => tasks.has(rid(id)) && change(rid(id), old.body, old.local));
 }
 function setStatus(id, st) {
   const leaves = subtree(id).filter(x => !childrenOf(x).length).map(x => [x, tasks.get(x).status]).filter(([, s]) => s !== st);
-  for (const x of subtree(id)) tasks.get(x).status = st;
-  rollUp(tasks.get(id).parent_id);
-  send(() => api('POST', `${taskURL(id)}/${['reopen', 'close', 'invalidate'][st]}`));
+  const op = { kind: 'status', list: listOf(id), id, status: st };
+  replay(op); send(op);
   remember(() => leaves.forEach(([x, s]) => tasks.has(rid(x)) && setStatus(rid(x), s)));
 }
 function forget(id) { const p = tasks.get(id).parent_id; detach(id); for (const x of subtree(id)) { tasks.delete(x); kids.delete(x); } rollUp(p); }
+const copyOf = id => structuredClone(subtree(id).map(x => tasks.get(x)));
 function remove(id) {
-  forget(id);
-  send(() => api('DELETE', taskURL(id)));
-  remember(() => { send(() => api('POST', `${taskURL(id)}/restore`)); sel = rid(id); });
+  const items = copyOf(id), op = { kind: 'delete', list: list.id, id };
+  replay(op); send(op);
+  remember(() => { const op = { kind: 'restore', list: list.id, id, items }; replay(op, list.id); send(op); sel = rid(id); });
+}
+function moveTo(id, to) {
+  const from = list.id, items = copyOf(id), p = tasks.get(id).parent_id, a = before(id), op = { kind: 'move', list: from, to, id, items };
+  replay(op, from); send(op);
+  remember(() => { const back = { kind: 'move', list: to, to: from, id, items }; replay(back, from); send(back); place(rid(id), rid(p), rid(a)); });
 }
 
 // ---------- drawing ----------
@@ -272,9 +225,10 @@ function startEdit(id, isNew) {
   ta.addEventListener('keydown', editKey);
   ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); el.scrollIntoView({ block: 'nearest' });
 }
+const blank = (id, list) => ({ id, checklist_id: list, parent_id: 0, content: '', status: 0, tags: {}, notes: [], attachments: [], priority: 0, due: null });
 function addNew(parent, after) {
-  const id = tempId--;
-  tasks.set(id, { id, parent_id: parent, content: '', status: 0, tags: {}, notes: [], attachments: [], priority: 0, due: null });
+  const id = newId();
+  tasks.set(id, blank(id, list.id));
   attach(id, parent, after); folded.delete(parent); marks.clear(); startEdit(id, true);
 }
 // Ends editing. Returns true if there is text (so Enter may go on with a new item).
@@ -286,16 +240,13 @@ function finish(save) {
   edit = null; els.get(id).sig = null;
   if (save && text && text !== t.content) {
     if (isNew) {
-      t.content = text; rollUp(t.parent_id);
-      const parent = t.parent_id, after = before(id);
-      send(async () => {
-        const n = await api('POST', listURL() + '/tasks', { task: { content: text, parent_id: rid(parent) }, after_id: rid(after), parse: true });
-        adopt(id, n);
-      });
+      const local = smart(text, t);
+      Object.assign(t, local); rollUp(t.parent_id);
+      send({ kind: 'create', list: list.id, id, parent: t.parent_id, after: before(id), content: text, local });
       remember(() => tasks.has(rid(id)) && remove(rid(id)));
     } else {
       const old = t.content;
-      change(id, { task: { content: text }, parse: true }, { content: text }, { fields: { task: { content: old } }, local: { content: old } });
+      change(id, { task: { content: text }, parse: true }, smart(text, t), { body: { task: { content: old } }, local: { content: old } });
     }
   }
   render(); content.focus({ preventScroll: true });
@@ -307,7 +258,7 @@ function adopt(temp, n) {
   const t = tasks.get(temp);
   if (!t) return;
   tasks.delete(temp);
-  tasks.set(n.id, Object.assign(t, { id: n.id, content: t.content === '' ? n.content : t.content, tags: n.tags, due: n.due, priority: n.priority }));
+  tasks.set(n.id, Object.assign(t, { id: n.id }));
   setKids(t.parent_id, childrenOf(t.parent_id).map(x => x === temp ? n.id : x));
   if (kids.has(temp)) { kids.set(n.id, kids.get(temp)); kids.delete(temp); for (const k of childrenOf(n.id)) tasks.get(k).parent_id = n.id; }
   if (sel === temp) sel = n.id;
@@ -350,10 +301,12 @@ function complete(st) {
   batch(() => ids.forEach(id => setStatus(id, to)));
 }
 function setAll(field, value, server) { // tags, due and priority on all targets
+  const due = field === 'due' ? parseDue(value) : '';
+  if (due === null) return toast('Date not understood: ' + value);
   batch(() => { for (const id of targets()) {
     const t = tasks.get(id), old = field === 'tags' ? Object.keys(t.tags || {}).join(',') : t[field] || (field === 'due' ? '' : 0);
-    const asLocal = v => field === 'tags' ? { tags: Object.fromEntries(v.split(',').map(x => x.trim().replace(/^#/, '')).filter(Boolean).map(x => [x, false])) } : field === 'due' ? {} : { [field]: v };
-    change(id, { task: { [server]: value } }, asLocal(value), { fields: { task: { [server]: old } }, local: asLocal(old) });
+    const asLocal = v => field === 'tags' ? { tags: Object.fromEntries(v.split(',').map(x => x.trim().replace(/^#/, '')).filter(Boolean).map(x => [x, false])) } : field === 'due' ? { due: parseDue(v) || null } : { [field]: v };
+    change(id, { task: { [server]: value } }, asLocal(value), { body: { task: { [server]: old } }, local: asLocal(old) });
   } });
   render();
 }
@@ -405,23 +358,30 @@ const guard = p => p.catch(e => toast(e.message));
 function pickList(title, cb, extra) {
   let all;
   pick(title, async q => {
-    all ||= await api('GET', '/checklists.json').catch(() => []);
+    all ||= (await loadLists()).filter(l => !l.archived);
     const out = all.filter(l => has(l.name, q)).map(l => ({ label: l.name, hint: `${l.item_count} items`, run: () => cb(l) }));
     if (extra) out.push(...await extra(q));
     return out;
   });
 }
 function switchList() {
+  let every;
   pickList('Go to list or item', l => go(l.id), async q => {
     const out = [];
-    if (q.length > 1) for (const t of await api('GET', '/search.json?q=' + encodeURIComponent(q)).catch(() => []))
-      out.push({ label: t.content.slice(0, 160), hint: 'item', run: () => go(t.checklist_id, t.id) });
+    if (q.length > 1) {
+      every ||= Promise.all([loadAll(), loadLists()]);
+      const [ts, ls] = await every, known = new Set(ls.map(l => l.id));
+      for (const t of ts.filter(t => !t.status && known.has(t.checklist_id) && has(t.content, q)).sort((a, b) => a.updated_at < b.updated_at ? 1 : -1).slice(0, 100))
+        out.push({ label: t.content.slice(0, 160), hint: 'item', run: () => go(t.checklist_id, t.id) });
+    }
     out.push({ label: q ? `New list: ${q}` : 'New list…', run: () => q ? newList(q) : ask('Name of the new list', '', newList) });
     return out;
   });
 }
-const newList = name => name.trim() && guard(api('POST', '/checklists.json', { checklist: { name } }).then(l => go(l.id)));
-const updateList = c => guard(api('PUT', listURL(), { checklist: c }).then(l => { list = l; render(); }));
+const newList = name => name.trim() && guard(api('POST', '/checklists.json', { checklist: { name } }).then(async l => { await fresh(); go(l.id); }));
+// Lists themselves can only be changed with a connection.
+const fresh = () => { listsAt = 0; return sync(); };
+const updateList = c => guard(api('PUT', listURL(), { checklist: c }).then(fresh));
 
 async function settings() {
   let css, keys, hooks, all, old, ios;
@@ -453,7 +413,10 @@ async function settings() {
       }
       if (b.dataset.del) { await api('DELETE', '/' + b.dataset.del); return settings(); }
       if (b.dataset.do === 'css') { await api('PUT', '/custom_css', { css: dlg.querySelector('.css').value }); $('link[href^="/custom.css"]').href = '/custom.css?' + Date.now(); return toast('CSS saved'); }
-      if (b.dataset.do === 'logout') { await api('DELETE', '/session'); location.href = '/'; return; }
+      if (b.dataset.do === 'logout') {
+        const out = async () => { await api('DELETE', '/session'); await wipe(); location.href = '/'; };
+        return unsent ? confirmDo(`${unsent} changes are not sent yet and will be lost`, 'Log out anyway', () => guard(out())) : await out();
+      }
       const key = { name: $('#kname').value };
       if ($('#kaccess').value) key[$('#kaccess').value] = 1;
       if ($('#kscope').value) key.lists = [...dlg.querySelectorAll('#klists :checked')].map(x => +x.value);
@@ -472,9 +435,10 @@ function editNote(n) {
   ask(n ? 'Edit note (empty = delete, Shift+Enter = new line)' : 'New note (Shift+Enter = new line)', n ? n.comment : '', v => {
     v = v.trim();
     if (!n && !v) return;
-    const old = n && n.comment;
-    send(() => api(!n ? 'POST' : v ? 'PUT' : 'DELETE', `${taskURL(id)}/comments${n ? '/' + n.id : ''}`, v ? { comment: { comment: v } } : null));
-    if (n) remember(() => send(() => api(v ? 'PUT' : 'POST', `${taskURL(id)}/comments${v ? '/' + n.id : ''}`, { comment: { comment: old } })));
+    const note = (nid, text, isNew) => { const op = { kind: 'note', list: list.id, id: rid(id), nid, text, isNew }; replay(op); send(op); };
+    if (!n) note(newId(), v, true);
+    else { const old = n.comment, nid = n.id; note(nid, v); remember(() => v ? note(rid(nid), old) : note(newId(), old, true)); }
+    render();
   }, true);
 }
 function notes() {
@@ -485,18 +449,15 @@ function notes() {
 function upload(files, id = sel) {
   if (!tasks.has(id) || !files.length) return;
   for (const f of files) {
-    toast(`Uploading ${f.name}…`, 600000);
-    send(async () => {
-      const d = new FormData(); d.append('file', f, f.name);
-      try { await api('POST', `${taskURL(id)}/attachments`, d); toast(`${f.name} attached`); }
-      catch (e) { if (e.offline) throw e; toast(`${f.name}: ${e.message}`); }
-    });
+    if (f.size > 100 * 2 ** 20) { toast(`${f.name} is larger than 100 MB`); continue; }
+    toast(offline ? `${f.name} is sent when there is a connection` : `Uploading ${f.name}…`, offline ? 5000 : 600000);
+    send({ kind: 'upload', list: list.id, id, file: f, name: f.name });
   }
 }
 function openLinks(del) {
   const t = tasks.get(sel); if (!t) return;
   const files = (t.attachments || []).map(a => ({ label: a.name, hint: 'file', url: a.url, id: a.id }));
-  if (del) return files.length ? pick('Delete which file?', async q => files.filter(f => has(f.label, q)).map(f => ({ ...f, run: () => send(() => api('DELETE', `${taskURL(t.id)}/attachments/${f.id}`)) }))) : toast('No files here');
+  if (del) return files.length ? pick('Delete which file?', async q => files.filter(f => has(f.label, q)).map(f => ({ ...f, run: () => { const op = { kind: 'unfile', list: list.id, id: t.id, file: f.id }; replay(op); send(op); render(); } }))) : toast('No files here');
   const links = [...els.get(t.id)?.querySelectorAll('.text a, .comments a') || []].map(a => ({ label: a.textContent, hint: a.href, url: a.href }));
   const all = [...links, ...files], open = x => window.open(x.url, '_blank', 'noopener');
   if (!all.length) toast('No links here'); else if (all.length === 1) open(all[0]);
@@ -521,10 +482,7 @@ const actions = [
   ['uu Ctrl+z', 'Undo', undo, 'd'],
   ['mm', 'Move to another list', () => { const ids = targets(), from = list.id; if (ids.length) pickList('Move to list', l => {
     if (l.id === from) return;
-    batch(() => ids.forEach(id => { const p = tasks.get(id).parent_id, a = before(id); forget(id);
-      send(() => api('POST', `/checklists/${from}/tasks/${rid(id)}/move`, { to_checklist_id: l.id }));
-      remember(() => { send(() => api('POST', `/checklists/${l.id}/tasks/${rid(id)}/move`, { to_checklist_id: from }));
-        send(() => api('PUT', `/checklists/${from}/tasks/${rid(id)}`, { task: { parent_id: rid(p) }, after_id: rid(a) })); }); }));
+    batch(() => ids.forEach(id => moveTo(id, l.id)));
     marks.clear(); render(); toast(`Moved to ${l.name}`); }); }],
   ['tt', 'Tags', () => { const t = tasks.get(sel); t && ask('Tags, separated by commas', Object.keys(t.tags || {}).join(', '), v => setAll('tags', v, 'tags')); }],
   ['ct', 'Clear tags', () => setAll('tags', '', 'tags')],
@@ -553,13 +511,13 @@ const actions = [
   ['gd', 'Due page', () => goDue(), 'd'],
   ['rl', 'Rename list', () => ask('List name', list.name, v => v.trim() && updateList({ name: v }))],
   ['', 'Archive list', () => confirmDo(`Archive "${list.name}"?`, 'Archive', () => updateList({ archived: 1 }).then(() => home()))],
-  ['', 'Archived lists', () => pick('Bring back an archived list', async q => (await api('GET', '/checklists.json?archived=true')).filter(l => has(l.name, q)).map(l => ({ label: l.name, run: () => guard(api('PUT', `/checklists/${l.id}`, { checklist: { archived: 0 } }).then(() => go(l.id))) }))), 'd'],
-  ['', 'Delete list', () => confirmDo(`Delete "${list.name}" with ${tasks.size} items?`, 'Delete list', () => guard(api('DELETE', listURL()).then(() => home())))],
+  ['', 'Archived lists', () => pick('Bring back an archived list', async q => (await loadLists()).filter(l => l.archived && has(l.name, q)).map(l => ({ label: l.name, run: () => guard(api('PUT', `/checklists/${l.id}`, { checklist: { archived: 0 } }).then(fresh).then(() => go(l.id))) }))), 'd'],
+  ['', 'Delete list', () => confirmDo(`Delete "${list.name}" with ${tasks.size} items?`, 'Delete list', () => guard(api('DELETE', listURL()).then(fresh).then(() => home())))],
   ['', 'Settings: CSS, API keys, webhooks', settings, 'd'],
   ['?', 'Keyboard shortcuts', help, 'd'],
   ['Shift Shift', 'All commands', palette, 'd'],
 ];
-const usable = a => a[2] && view !== 'login' && (view === 'due' ? a[3] === 'd' : list);
+const usable = a => a[2] && (view === 'due' ? a[3] === 'd' : view === 'list' && list);
 const keymap = new Map(actions.flatMap(a => a[0] === 'Shift Shift' ? [] : a[0].split(' ').filter(Boolean).map(k => [k, a])));
 function act(a) { if (!usable(a)) return; a[2](); if (view === 'list' && !edit) { render(); content.querySelector('.task.selected')?.scrollIntoView({ block: 'nearest' }); } }
 const pretty = k => k.replace(/Arrow/g, '').replace('Up', '↑').replace('Down', '↓').replace('Left', '←').replace('Right', '→');
@@ -600,12 +558,16 @@ filterBox.addEventListener('keydown', e => {
   if (['Escape', 'Enter', 'ArrowDown'].includes(e.key)) { e.preventDefault(); e.stopPropagation(); content.focus({ preventScroll: true }); if (sel) show(sel); }
 });
 document.querySelector('.topbar').addEventListener('click', e => ({ lists: switchList, due: goDue, help, settings }[e.target.dataset.act]?.()));
+let tapped = 0;
 content.addEventListener('mousedown', e => {
-  const el = e.target.closest('.task'); if (!el || e.target.closest('a,textarea')) return;
+  const el = e.target.closest('.task'); tapped = el && touch && !edit && sel === +el.dataset.id ? sel : 0;
+  if (!el || e.target.closest('a,textarea')) return;
   if (e.target.matches('.bullet')) { e.preventDefault(); const id = +el.dataset.id; folded.has(id) ? folded.delete(id) : folded.add(id); save(); return render(); }
   if (edit) finish(true);
   clearMarks(); show(+el.dataset.id);
 });
+// On touch screens a tap on the selected item edits it.
+content.addEventListener('click', e => { if (tapped && view === 'list' && !edit && !e.target.closest('a,.bullet')) startEdit(tapped); });
 content.addEventListener('dblclick', e => { const el = e.target.closest('.task'); if (el && view === 'list' && !e.target.closest('a,textarea,.bullet')) startEdit(+el.dataset.id); });
 $('#file').addEventListener('change', e => { upload([...e.target.files]); e.target.value = ''; });
 addEventListener('dragover', e => e.preventDefault());
@@ -618,46 +580,48 @@ addEventListener('paste', e => {
   const text = e.clipboardData.getData('text/plain'); if (!text.trim()) return;
   e.preventDefault();
   const [parent, after] = sibling(focusId);
-  send(async () => { const ts = await api('POST', listURL() + '/import', { import_content: text, parent_id: rid(parent), after_id: rid(after) });
-    if (ts[0]) sel = ts[0].id; const ids = ts.filter(t => t.parent_id === rid(parent)).map(t => t.id); undoStack.push(ids.map(id => () => tasks.has(id) && remove(id))); });
+  send({ kind: 'import', list: list.id, parent, after, text });
+  if (offline) toast('The pasted items appear when there is a connection');
 });
+function imported(op, ts) {
+  if (ts[0]) sel = ts[0].id;
+  const ids = ts.filter(t => t.parent_id === rid(op.parent)).map(t => t.id); undoStack.push(ids.map(id => () => tasks.has(id) && remove(id)));
+}
 
 // ---------- pages ----------
-function reset(v) { if (edit) finish(true); view = v; query = filterBox.value = ''; marks.clear(); undoStack = []; focusId = 0; els.clear(); content.textContent = ''; document.body.id = v; }
-async function openList(id, { task = 0, keep = false } = {}) {
-  try {
-    const l = await api('GET', `/checklists/${id}.json`), c = await api('GET', `/checklists/${id}/changes.json?since=0`);
-    const s = sel, f = focusId;
-    reset('list'); list = l; rev = c.rev;
-    document.body.id = 'list_' + l.id;
-    tasks = new Map(c.tasks.map(t => [t.id, t])); rebuild();
-    const st = JSON.parse(localStorage.getItem('list' + l.id) || '{}'); folded = new Set(st.folded || []); hideClosed = st.hideClosed ?? true;
-    localStorage.setItem('last', l.id);
-    sel = keep ? s : 0; if (keep) focusId = f;
-    if (tasks.has(task)) { if (tasks.get(task).status) hideClosed = false; focusId = childrenOf(task).length ? task : tasks.get(task).parent_id; sel = task; }
-    render(); if (sel) show(sel); content.focus({ preventScroll: true });
-  } catch (e) { if (e.status === 401) showLogin(); else { toast(e.message); if (e.status === 404 && view !== 'list') home(); } }
+let nav = 0; // counts page changes, so that a slow one does not replace a newer one
+function reset(v) { if (edit) finish(true); view = v; query = filterBox.value = ''; marks.clear(); undoStack = []; focusId = 0; nav++; els.clear(); content.textContent = ''; document.body.id = v; }
+async function openList(id, { task = 0 } = {}) {
+  const n = ++nav, tree = await loadTree(id);
+  if (n !== nav) return;
+  if (!tree.list) { toast('This list does not exist'); return home(); }
+  reset('list'); ({ tasks, kids, list } = tree);
+  document.body.id = 'list_' + id;
+  const st = JSON.parse(localStorage.getItem('list' + id) || '{}'); folded = new Set((st.folded || []).map(rid)); hideClosed = st.hideClosed ?? true;
+  localStorage.setItem('last', id);
+  sel = 0; task = rid(task);
+  if (tasks.has(task)) { if (tasks.get(task).status) hideClosed = false; focusId = childrenOf(task).length ? task : tasks.get(task).parent_id; sel = task; }
+  render(); if (sel) show(sel); content.focus({ preventScroll: true });
 }
-async function leave() { if (edit) finish(true); while (queue.length || sending) await new Promise(r => setTimeout(r, 50)); }
+async function leave() { if (edit) finish(true); await saved; }
 async function go(id, task) { await leave(); history.pushState(null, '', `/checklists/${id}` + (task ? '#' + task : '')); await openList(id, { task }); }
 async function home() {
   await leave();
-  try {
-    const ls = await api('GET', '/checklists.json'), last = +localStorage.getItem('last'), l = ls.find(x => x.id === last) || ls[0];
-    if (l) { history.replaceState(null, '', `/checklists/${l.id}`); return openList(l.id); }
-    reset('due'); $('#title').textContent = 'Lists'; content.innerHTML = '<p class="info">No lists yet. Press ll to create one.</p>'; content.focus();
-  } catch (e) { e.status === 401 ? showLogin() : toast(e.message); }
+  const ls = (await loadLists()).filter(l => !l.archived), last = +localStorage.getItem('last'), l = ls.find(x => x.id === last) || ls[0];
+  if (l) { history.replaceState(null, '', `/checklists/${l.id}`); return openList(l.id); }
+  reset('due'); list = null; $('#title').textContent = 'Lists'; content.innerHTML = '<p class="info">No lists yet. Press ll to create one.</p>'; content.focus();
 }
 async function goDue(push = true) {
   await leave();
-  let ts, ls;
-  try { [ts, ls] = await Promise.all([api('GET', '/due_tasks.json'), api('GET', '/checklists.json')]); } catch (e) { return e.status === 401 ? showLogin() : toast(e.message); }
+  const n = push ? ++nav : nav;
+  const ls = (await loadLists()).filter(l => !l.archived), names = new Map(ls.map(l => [l.id, l.name]));
+  const ts = (await loadAll(true)).filter(t => t.due && !t.status && names.has(t.checklist_id));
+  if (n !== nav) return;
   if (push) history.pushState(null, '', '/due');
   const keep = view === 'due' ? [undoStack, sel, rows, [...tasks]] : [[], 0, [], []];
   reset('due'); document.title = $('#title').textContent = 'Due'; list = null; undoStack = keep[0];
   tasks = new Map([...keep[3], ...ts.map(t => [t.id, { ...t, parent_id: 0 }])]); // finished ones stay known for undo
   kids = new Map(); rows = [];
-  const names = new Map(ls.map(l => [l.id, l.name]));
   for (const [cls, title] of [['dueOverdue', 'Overdue'], ['dueToday', 'Today'], ['dueAsap', 'ASAP'], ['dueFuture', 'Later']]) {
     const part = ts.filter(t => dueClass(t) === cls).sort((a, b) => a.due < b.due ? -1 : 1);
     if (!part.length) continue;
@@ -673,15 +637,41 @@ function showLogin() {
   reset('login'); document.title = 'Lists'; $('#title').textContent = 'Lists'; $('.topbar').hidden = true; closeDlg();
   content.innerHTML = '<form class="login"><input name="username" autocomplete="username" placeholder="Username" required><input name="password" type="password" autocomplete="current-password" placeholder="Password" required><button>Log in</button></form>';
   const f = content.querySelector('form'); f.username.focus();
-  f.addEventListener('submit', async e => { e.preventDefault(); try { await api('POST', '/session', { username: f.username.value, password: f.password.value }); location.reload(); } catch (err) { toast(err.message); } });
+  f.addEventListener('submit', async e => { e.preventDefault(); try { await api('POST', '/session', { username: f.username.value, password: f.password.value }); 
+    await fetch('/custom.css?' + Date.now()).catch(() => {}); location.reload(); } catch (err) { toast(err.message); } });
 }
 async function route() {
   await leave();
-  const m = location.pathname.match(/^\/checklists\/(\d+)/), h = +location.hash.slice(1);
+  const m = location.pathname.match(/^\/checklists\/(\d+)/), h = rid(+location.hash.slice(1));
   if (location.pathname === '/due') return goDue(false);
   if (!m) return home();
   if (view === 'list' && list && list.id === +m[1]) return hoist(tasks.has(h) ? h : 0, false);
   return openList(+m[1], { task: h });
 }
 addEventListener('popstate', route);
-route();
+
+// ---------- touch ----------
+const bar = $('#bar');
+bar.addEventListener('pointerdown', e => e.preventDefault()); // keeps the keyboard and the edited item
+bar.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.act) return ({ more: palette })[b.dataset.act]();
+  const k = b.dataset.key;
+  if (edit && (k === 'Tab' || k === 'Shift+Tab')) { const ta = edit.el; (k === 'Tab' ? indent : outdent)([edit.id]); render(); return ta.focus(); }
+  if (edit) finish(true);
+  act(keymap.get(k));
+});
+// Stay above the on-screen keyboard.
+if (touch && window.visualViewport) {
+  const v = visualViewport, at = () => { bar.style.bottom = Math.max(0, innerHeight - v.height - v.offsetTop) + 'px'; };
+  v.addEventListener('resize', at); v.addEventListener('scroll', at);
+}
+
+// ---------- start ----------
+if (navigator.serviceWorker) {
+  const had = navigator.serviceWorker.controller; // null on the first visit
+  navigator.serviceWorker.register('/sw.js').catch(() => {});
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!had) return; if (edit || dlg.open) toast('A new version is ready, reload the page'); else location.reload(); });
+}
+navigator.storage?.persist?.();
+boot().catch(e => { content.innerHTML = '<p class="info"></p>'; content.firstChild.textContent = 'This browser cannot store the lists: ' + e.message; });

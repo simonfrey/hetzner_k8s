@@ -2,11 +2,17 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Lists</title>
+<meta name="theme-color" content="#2b2b2b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Lists">
+<link rel="manifest" href="/static/app.webmanifest">
+<link rel="apple-touch-icon" href="/static/icon-180.png">
 <link rel="icon" href="/static/icon.svg">
 <link rel="stylesheet" href="/static/style.css">
 <link rel="stylesheet" href="/custom.css">
+<script src="/static/store.js" defer></script>
 <script src="/static/app.js" defer></script>
 </head>
 <body>
@@ -21,6 +27,16 @@
 </header>
 <h1 id="title"></h1>
 <main id="content" class="content" tabindex="-1"></main>
+<nav id="bar" aria-label="Actions">
+  <button data-key="Enter" aria-label="Add item">＋</button>
+  <button data-key="Space" aria-label="Complete or reopen">✓</button>
+  <button data-key="Shift+Tab" aria-label="Outdent">⇤</button>
+  <button data-key="Tab" aria-label="Indent">⇥</button>
+  <button data-key="Ctrl+ArrowUp" aria-label="Move up">↑</button>
+  <button data-key="Ctrl+ArrowDown" aria-label="Move down">↓</button>
+  <button data-key="uu" aria-label="Undo">↶</button>
+  <button data-act="more" aria-label="All commands">⋯</button>
+</nav>
 <div id="toast" role="alert"></div>
 <dialog id="dlg"></dialog>
 <input id="file" type="file" multiple hidden>

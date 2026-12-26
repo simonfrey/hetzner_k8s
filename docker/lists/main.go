@@ -91,9 +91,15 @@ func serve() error {
 		return err
 	}
 	defer st.db.Close()
+	if err := st.endOldSessions(cfg.password); err != nil {
+		return err
+	}
 	app := newApp(st, blobs)
 	go app.webhookLoop(ctx)
 	go app.dailyLoop(ctx)
+	for range 4 {
+		go app.titleLoop(ctx)
+	}
 
 	srv := &http.Server{Addr: env("LISTS_ADDR", ":8080"), Handler: app.handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 	go func() {

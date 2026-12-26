@@ -1,9 +1,11 @@
 package main
 
 import (
+	"crypto/pbkdf2"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"database/sql"
 	"encoding/hex"
 	"net"
 	"net/http"
@@ -23,6 +25,7 @@ type identity struct {
 	lists    []int64 // not nil: may only use these lists
 	key      int64   // the API key this login comes from, 0 = account password
 	list     int64   // not 0: may only read the items of this list
+	renew    bool    // browser session: time to extend the cookie
 }
 
 // mayUse reports whether the login covers a list.
@@ -143,7 +146,11 @@ func (a *App) checkLogin(user, secret string) (identity, bool) {
 	return a.apiKey(secret)
 }
 
-// Token lifetimes: web session 90 days, API token 1 day (as in Checkvist).
+// A browser stays signed in for this long after its last use; 400 days is the
+// most that browsers keep a cookie. API tokens last 1 day, as in Checkvist.
+const webSession = 400 * 86400
+
+// For a browser session created_at is the day of its last use.
 func (a *App) token(tok string, maxAge int64) (identity, bool) {
 	var kind string
 	var created int64
@@ -151,7 +158,7 @@ func (a *App) token(tok string, maxAge int64) (identity, bool) {
 		return identity{}, false
 	}
 	if kind == "web" {
-		maxAge = 90 * 86400
+		maxAge = webSession
 	}
 	if now()-created > maxAge {
 		return identity{}, false
@@ -160,7 +167,7 @@ func (a *App) token(tok string, maxAge int64) (identity, bool) {
 	if key, ok := strings.CutPrefix(kind, "key:"); ok {
 		return a.keyWhere("id=?", key)
 	}
-	return identity{kind: kind}, true
+	return identity{kind: kind, renew: kind == "web" && now()-created > 86400}, true
 }
 
 func (a *App) newToken(id identity) (string, error) {
@@ -226,6 +233,43 @@ func sameOrigin(r *http.Request) bool {
 	}
 	u, err := url.Parse(o)
 	return err == nil && u.Host == r.Host
+}
+
+// extend prolongs a browser session that is in use.
+func (a *App) extend(w http.ResponseWriter, r *http.Request) {
+	c, err := r.Cookie(cookieName)
+	if err != nil {
+		return
+	}
+	if _, err := a.st.db.Exec(`UPDATE tokens SET created_at=? WHERE hash=?`, now(), hash(c.Value)); err == nil {
+		a.setCookie(w, c.Value, webSession)
+	}
+}
+
+// endOldSessions signs everyone out when the password is not the one of the
+// last start. API keys and their tokens stay.
+func (s *Store) endOldSessions(password string) error {
+	k, err := pbkdf2.Key(sha256.New, password, []byte("lists-sessions"), 200000, 32)
+	if err != nil {
+		return err
+	}
+	return s.tx(func(tx *sql.Tx) error {
+		var old string
+		err := tx.QueryRow(`SELECT v FROM meta WHERE k='password_check'`).Scan(&old)
+		if err != nil && err != sql.ErrNoRows {
+			return err
+		}
+		if old == hex.EncodeToString(k) {
+			return nil
+		}
+		if old != "" {
+			if _, err := tx.Exec(`DELETE FROM tokens WHERE kind NOT LIKE 'key:%'`); err != nil {
+				return err
+			}
+		}
+		_, err = tx.Exec(`INSERT OR REPLACE INTO meta VALUES('password_check',?)`, hex.EncodeToString(k))
+		return err
+	})
 }
 
 func (a *App) setCookie(w http.ResponseWriter, v string, maxAge int) {

@@ -68,6 +68,9 @@ kbd { font: .85em monospace; border: 1px solid var(--line); border-radius: 3px; 
 #toast:empty { display: none; }
 .login { max-width: 20em; margin: 12vh auto; display: grid; gap: 1em; }
 .login button { border: 1px solid var(--nav); }
+.back { margin-top: .2em; font-size: .8em; color: var(--dim); }
+.back a { color: var(--link); }
+dialog .x { display: none; position: sticky; top: 0; float: right; font-size: 1.5em; line-height: 1; padding: .2em .4em; background: var(--bg); z-index: 1; }
 @media (max-width: 700px) { .topbar, .content { padding-left: .8em; padding-right: .8em; } .keys { columns: 1; } dialog .row { flex-wrap: wrap; } .task { margin-left: calc(var(--d) * 1em); } }
 #bar { display: none; }
 @media (pointer: coarse) {
@@ -75,6 +78,7 @@ kbd { font: .85em monospace; border: 1px solid var(--line); border-radius: 3px; 
   #bar { display: flex; position: fixed; left: 0; right: 0; bottom: 0; background: var(--bar); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); touch-action: manipulation; }
   #bar button { flex: 1; padding: .55em 0; font-size: 1.25em; color: #fff; user-select: none; -webkit-user-select: none; }
   #toast { bottom: calc(4.5em + env(safe-area-inset-bottom)); }
+  dialog .x { display: block; }
   .topbar [data-act=help] { display: none; }
   .task { padding-top: .5em; padding-bottom: .5em; touch-action: manipulation; }
   .task .bullet { left: -.4em; top: 0; padding: .5em .8em; }

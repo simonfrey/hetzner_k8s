@@ -22,7 +22,7 @@ addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   if (url.pathname === '/custom.css') return e.respondWith(customCSS(url));
-  const page = e.request.mode === 'navigate' && /^\/(due|checklists\/\d+)?$/.test(url.pathname);
+  const page = e.request.mode === 'navigate' && /^\/(due|checklists\/\d+|item\/\d+)?$/.test(url.pathname);
   const file = page ? '/' : url.pathname;
   if (page || url.pathname.startsWith('/static/')) e.respondWith(caches.open(SHELL).then(c => c.match(file)).then(r => r || fetch(e.request)));
 });

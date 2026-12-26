@@ -47,13 +47,25 @@ Additional:
 | `POST /checklists/ID/tasks/TID/attachments` | Upload, multipart field `file`, up to 100 MB |
 | `DELETE /checklists/ID/tasks/TID/attachments/AID` | Remove a file |
 | `GET /attachments/AID` | Download |
-| `POST /checklists/ID/tasks/TID/restore` | Undo a delete (30 days) |
-| `POST /checklists/ID/tasks/TID/move` | To another list, `to_checklist_id` |
+| `GET /trash` | Lists and items deleted in the last 30 days |
+| `POST /checklists/ID/tasks/TID/restore` | Undo a delete. Goes to the top level if the parent is gone |
+| `POST /checklists/ID/restore` | Bring back a deleted list |
+| `POST /checklists/ID/tasks/TID/move` | To another list, `to_checklist_id`, optional `parent_id` (an item there) |
+| `POST /checklists/ID/titles` | Look up titles of bare links, optional `task_ids` (with their sub-items) |
 | `GET, POST /webhooks`, `DELETE /webhooks/HID` | `url`, optional `checklist_id` |
 
 Creating and changing items also accepts `after_id` (0 = first) instead of `task[position]`.
 
 Webhooks get a POST with `event`, `rev`, `tasks` and `removed`. `X-Lists-Signature` is `sha256=` plus the HMAC-SHA256 of the body with the secret shown at creation. Delivery is at least once and repeated until it succeeds.
+
+## Links
+
+- **Titles:** a new item that is only an address becomes `[title](address)` a moment later, however it was added. For existing ones there are the commands `ft` and "Fetch titles of all bare links in this list". The server opens the page for this (`titles.go`), only on ports 80 and 443 of public addresses, so never anything in the cluster. Pages that want a login or block programs keep the plain address.
+- **Between items:** `[[` while editing finds an item in any list and inserts `[text](/item/ID)`. The other item shows "Linked from". In the API: `link_ids` on all items, `backlink_ids` when reading a single one.
+
+## Staying signed in
+
+A browser stays signed in until it has not been used for 400 days (the most that browsers allow). A new `LISTS_PASSWORD` signs out all browsers at the next start; API keys stay valid.
 
 ## Offline and as an app
 
@@ -62,7 +74,7 @@ The page works without a connection and can be installed: in iOS Safari Share > 
 - `web/sw.js` keeps the page itself, `web/store.js` keeps all lists in IndexedDB. The page always shows this copy plus the changes that are not sent yet.
 - Changes are stored on the device first and sent in order. Each has an `X-Op-Id`, so one that is sent twice counts once (kept 30 days in the table `ops`; only for browser sessions).
 - If two devices change the same field, the last one to be sent wins. A new item whose parent is gone goes to the end of the list. Texts the server refuses are shown and can be copied.
-- With a connection only: creating, renaming, archiving and deleting lists, Settings, opening attached files. Pasted outlines and new files are stored and appear once sent.
+- With a connection only: creating, renaming, archiving and deleting lists, restoring, fetching titles, Settings, opening attached files. Pasted outlines and new files are stored and appear once sent.
 - Logging out removes everything from the device.
 
 ## Sharing from iOS

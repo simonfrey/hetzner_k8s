@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -295,6 +297,17 @@ func (p prio) MarshalJSON() ([]byte, error) {
 	return []byte(strconv.Itoa(int(p))), nil
 }
 
+// Links to other items are written as [text](/item/ID).
+var reItemLink = regexp.MustCompile(`\]\(/item/(\d+)\)`)
+
+func (t *Task) addLinks(text string) {
+	for _, m := range reItemLink.FindAllStringSubmatch(text, -1) {
+		if n, err := strconv.ParseInt(m[1], 10, 64); err == nil && !slices.Contains(t.LinkIDs, n) {
+			t.LinkIDs = append(t.LinkIDs, n)
+		}
+	}
+}
+
 const taskCols = `t.id,t.parent_id,t.list_id,t.status,t.ord,t.updated_at,t.created_at,t.due,t.content,t.priority,t.tags,t.rev,t.deleted_at<>0`
 
 // tasks loads the matching items with position, child ids, notes and attachments.
@@ -321,6 +334,7 @@ func (s *Store) tasks(q querier, withNotes bool, where string, args ...any) ([]*
 		if withNotes {
 			t.Notes = &[]*Note{}
 		}
+		t.addLinks(t.Content)
 		out = append(out, t)
 		by[t.ID] = t
 		listIDs[t.ListID] = true
@@ -375,6 +389,7 @@ func (s *Store) tasks(q querier, withNotes bool, where string, args ...any) ([]*
 		n.CreatedAt, n.UpdatedAt = stamp(c), stamp(u)
 		if t := by[n.TaskID]; t != nil {
 			t.Comments++
+			t.addLinks(n.Comment)
 			if withNotes {
 				*t.Notes = append(*t.Notes, n)
 			}
@@ -728,12 +743,25 @@ func (s *Store) restoreTask(tx *sql.Tx, listID, id int64) error {
 	} else if err != nil {
 		return err
 	}
-	if err := checkParent(tx, listID, id, parent); err != nil {
-		return err
-	}
 	rev, err := nextRev(tx)
 	if err != nil {
 		return err
+	}
+	if parent != 0 {
+		var there int
+		if err := tx.QueryRow(`SELECT count(*) FROM tasks WHERE id=? AND list_id=? AND deleted_at=0`, parent, listID).Scan(&there); err != nil {
+			return err
+		}
+		if there == 0 { // its parent is gone: to the top of the list
+			parent = 0
+			ord, _, err := ordFor(tx, listID, 0, id, place{pos: 1}, 1, rev)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(`UPDATE tasks SET parent_id=0,ord=? WHERE id=?`, ord, id); err != nil {
+				return err
+			}
+		}
 	}
 	if _, err := tx.Exec(subtreeSQL+`UPDATE tasks SET deleted_at=0,deleted_rev=0,rev=? WHERE id IN (SELECT id FROM sub) AND deleted_rev=?`, id, rev, drev); err != nil {
 		return err
@@ -744,8 +772,9 @@ func (s *Store) restoreTask(tx *sql.Tx, listID, id int64) error {
 	return touchList(tx, listID)
 }
 
-// moveToList moves an item with its subtree to the top of another list.
-func (s *Store) moveToList(tx *sql.Tx, listID, id, target int64) error {
+// moveToList moves an item with its subtree to another list, as the first item
+// there or (below not 0) below one of its items.
+func (s *Store) moveToList(tx *sql.Tx, listID, id, target, below int64) error {
 	var parent int64
 	err := tx.QueryRow(`SELECT parent_id FROM tasks WHERE id=? AND list_id=? AND deleted_at=0`, id, listID).Scan(&parent)
 	if err == sql.ErrNoRows {
@@ -756,11 +785,14 @@ func (s *Store) moveToList(tx *sql.Tx, listID, id, target int64) error {
 	if _, err := s.list(tx, target); err != nil {
 		return err
 	}
+	if err := checkParent(tx, target, id, below); err != nil {
+		return err
+	}
 	rev, err := nextRev(tx)
 	if err != nil {
 		return err
 	}
-	ord, _, err := ordFor(tx, target, 0, id, place{pos: 1}, 1, rev)
+	ord, _, err := ordFor(tx, target, below, id, place{pos: 1}, 1, rev)
 	if err != nil {
 		return err
 	}
@@ -770,10 +802,13 @@ func (s *Store) moveToList(tx *sql.Tx, listID, id, target int64) error {
 	if _, err := tx.Exec(subtreeSQL+`UPDATE tasks SET list_id=?,rev=? WHERE id IN (SELECT id FROM sub)`, id, target, rev); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`UPDATE tasks SET parent_id=0,ord=? WHERE id=?`, ord, id); err != nil {
+	if _, err := tx.Exec(`UPDATE tasks SET parent_id=?,ord=? WHERE id=?`, below, ord, id); err != nil {
 		return err
 	}
 	if err := rollUp(tx, parent, rev); err != nil {
+		return err
+	}
+	if err := rollUp(tx, below, rev); err != nil {
 		return err
 	}
 	if err := touchList(tx, listID); err != nil {
@@ -858,7 +893,7 @@ func (s *Store) purge() ([]string, error) {
 		if _, err := tx.Exec(`DELETE FROM lists WHERE deleted_at<>0 AND deleted_at<?`, old); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(`DELETE FROM tokens WHERE created_at<?`, now()-90*86400); err != nil {
+		if _, err := tx.Exec(`DELETE FROM tokens WHERE created_at<CASE kind WHEN 'web' THEN ? ELSE ? END`, now()-webSession, now()-90*86400); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(`DELETE FROM ops WHERE created_at<?`, old); err != nil {

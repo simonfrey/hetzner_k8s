@@ -16,15 +16,19 @@ const newId = () => -(Date.now() * 1000 + Math.floor(Math.random() * 1000));
 let conn = null;
 function openDB() {
   return conn ||= new Promise((ok, no) => {
-    const r = indexedDB.open('lists', 1);
-    r.onupgradeneeded = () => {
-      const t = r.result.createObjectStore('tasks', { keyPath: 'id' });
-      t.createIndex('list', 'checklist_id'); t.createIndex('due', 'due');
-      r.result.createObjectStore('lists', { keyPath: 'id' });
-      r.result.createObjectStore('ops', { keyPath: 'n', autoIncrement: true });
-      r.result.createObjectStore('ids'); r.result.createObjectStore('meta');
+    const r = indexedDB.open('lists', 2);
+    r.onupgradeneeded = e => {
+      if (e.oldVersion < 1) {
+        const t = r.result.createObjectStore('tasks', { keyPath: 'id' });
+        t.createIndex('list', 'checklist_id'); t.createIndex('due', 'due');
+        r.result.createObjectStore('lists', { keyPath: 'id' });
+        r.result.createObjectStore('ops', { keyPath: 'n', autoIncrement: true });
+        r.result.createObjectStore('ids'); r.result.createObjectStore('meta');
+      }
+      if (e.oldVersion < 2) r.transaction.objectStore('tasks').createIndex('links', 'link_ids', { multiEntry: true });
     };
-    r.onsuccess = () => { r.result.onclose = () => { conn = null; }; ok(r.result); };
+    r.onblocked = () => toast('Please close the other tabs with Lists, they still use the old version', 60000);
+    r.onsuccess = () => { r.result.onclose = () => { conn = null; }; r.result.onversionchange = () => { r.result.close(); conn = null; }; ok(r.result); };
     r.onerror = () => { conn = null; no(r.error); };
   });
 }
@@ -80,11 +84,11 @@ function send(op) {
 // server does not have yet on top of the base again, so a repeat must do no harm.
 function replay(op, list) {
   const id = rid(op.id), t = tasks.get(id);
-  const insert = (parent, end) => {
+  const insert = (parent, first) => {
     for (const x of op.items) tasks.set(rid(x.id), { ...structuredClone(x), id: rid(x.id), parent_id: rid(x.parent_id), checklist_id: list });
     const top = tasks.get(id);
     top.parent_id = parent && tasks.has(parent) ? parent : 0;
-    if (end) top.ord = Math.max(0, ...childrenOf(0).map(x => tasks.get(x).ord)) + 1024;
+    if (first) top.ord = Math.min(2048, ...childrenOf(top.parent_id).map(x => tasks.get(x).ord)) - 1024;
     rebuild(); rollUp(top.parent_id);
   };
   switch (op.kind) {
@@ -103,7 +107,7 @@ function replay(op, list) {
     case 'status': if (t) { for (const x of subtree(id)) tasks.get(x).status = op.status; rollUp(t.parent_id); } return;
     case 'delete': if (t) forget(id); return;
     case 'restore': if (!t && op.list === list) insert(rid(op.items[0].parent_id)); return;
-    case 'move': if (t && op.list === list) forget(id); else if (!t && op.to === list) insert(0, true); return;
+    case 'move': if (t && op.list === list) forget(id); else if (!t && op.to === list) insert(rid(op.parent || 0), true); return;
     case 'note': {
       if (!t) return;
       const ns = t.notes ||= [], nid = rid(op.nid), i = ns.findIndex(n => n.id === nid);
@@ -115,20 +119,22 @@ function replay(op, list) {
   }
 }
 
+// Links in a text may still have the temporary id of an item.
+const realLinks = s => s && s.replace(/\]\(\/item\/(-\d+)\)/g, (m, id) => `](/item/${rid(+id)})`);
 function request(op) {
   const all = `/checklists/${op.list}/tasks`, one = `${all}/${rid(op.id)}`;
   switch (op.kind) {
-    case 'create': return ['POST', all, { task: { content: op.content, parent_id: rid(op.parent) }, after_id: rid(op.after), parse: true }];
-    case 'put': return ['PUT', one, op.body];
+    case 'create': return ['POST', all, { task: { content: realLinks(op.content), parent_id: rid(op.parent) }, after_id: rid(op.after), parse: true }];
+    case 'put': return ['PUT', one, op.body.task.content ? { ...op.body, task: { ...op.body.task, content: realLinks(op.body.task.content) } } : op.body];
     case 'place': return ['PUT', one, { task: { parent_id: rid(op.parent) }, after_id: rid(op.after) }];
     case 'status': return ['POST', `${one}/${['reopen', 'close', 'invalidate'][op.status]}`];
     case 'delete': return ['DELETE', one];
     case 'restore': return ['POST', one + '/restore'];
-    case 'move': return ['POST', one + '/move', { to_checklist_id: op.to }];
+    case 'move': return ['POST', one + '/move', { to_checklist_id: op.to, parent_id: rid(op.parent || 0) }];
     case 'note': return op.isNew ? ['POST', one + '/comments', { comment: { comment: op.text } }]
       : [op.text ? 'PUT' : 'DELETE', `${one}/comments/${rid(op.nid)}`, op.text ? { comment: { comment: op.text } } : null];
     case 'unfile': return ['DELETE', `${one}/attachments/${op.file}`];
-    case 'import': return ['POST', `/checklists/${op.list}/import`, { import_content: op.text, parent_id: rid(op.parent), after_id: rid(op.after) }];
+    case 'import': return ['POST', `/checklists/${op.list}/import`, { import_content: realLinks(op.text), parent_id: rid(op.parent), after_id: rid(op.after) }];
     case 'upload': { const d = new FormData(); d.append('file', op.file, op.name); return ['POST', one + '/attachments', d]; }
   }
 }
@@ -140,7 +146,7 @@ async function sendOne(op) {
     if (e.offline || e.status === 401) throw e;
     if (e.status === 500 && (op.tries = (op.tries || 0) + 1) < 5) { await tx(['ops'], 'readwrite', s => { s.put(op); }); throw Object.assign(e, { offline: true }); }
     // The place of a new text is gone, so put it at the end of the list.
-    if ((op.kind === 'create' || op.kind === 'import') && op.parent) { Object.assign(op, { parent: 0, after: -1 }); return tx(['ops'], 'readwrite', s => { s.put(op); }); }
+    if ((op.kind === 'create' || op.kind === 'import' || op.kind === 'move') && op.parent) { Object.assign(op, { parent: 0, after: -1 }); return tx(['ops'], 'readwrite', s => { s.put(op); }); }
     const text = op.kind === 'create' ? op.content : op.kind === 'put' ? op.body.task.content : op.kind === 'upload' ? 'File ' + op.name : op.text;
     const [lost] = await tx(['meta'], 'readonly', m => [m.get('lost')]);
     await tx(['ops', 'meta'], 'readwrite', (s, m) => { s.delete(op.n); if (text) m.put([...(lost || []), `${text} (${e.message})`], 'lost'); });
@@ -227,13 +233,24 @@ async function loadTree(id) {
   return { ...tree, list: l };
 }
 const loadLists = async () => (await tx(['lists'], 'readonly', l => [l.getAll()]))[0].sort((a, b) => a.updated_at < b.updated_at ? 1 : -1);
-// Items of all lists; onlyDue: only those that may have a due date.
-async function loadAll(onlyDue) {
+// Items of all lists. index 'due' or 'links': only those that may have a due
+// date or a link to an item, plus some others.
+async function loadAll(index) {
   await saved;
-  const [ts, ops] = await tx(['tasks', 'ops'], 'readonly', (t, s) => [onlyDue ? t.index('due').getAll() : t.getAll(), s.getAll()]);
+  const [ts, ops] = await tx(['tasks', 'ops'], 'readonly', (t, s) => [index ? t.index(index).getAll() : t.getAll(), s.getAll()]);
   const touched = new Set(ops.flatMap(o => o.to ? [o.list, o.to] : [o.list])), out = ts.filter(t => !touched.has(t.checklist_id));
   for (const id of touched) for (const t of (await loadTree(id)).tasks.values()) out.push(t);
-  return out;
+  return index === 'links' ? [...new Map(out.map(t => [t.id, t])).values()] : out; // that index has an entry for each link
+}
+// Item id -> the items that link to it.
+async function loadBacks() {
+  const m = new Map();
+  for (const t of await loadAll('links')) {
+    const text = [t.content, ...(t.notes || []).map(n => n.comment)].join('\n');
+    for (const id of new Set([...text.matchAll(/\]\(\/item\/(-?\d+)\)/g)].map(x => rid(+x[1]))))
+      if (id !== t.id) m.set(id, [...(m.get(id) || []), { id: t.id, text: plain(t.content).slice(0, 80) }]);
+  }
+  return m;
 }
 
 // Shows the current list or the due page again from the stored copy.
@@ -241,11 +258,11 @@ let queued = null, last = Promise.resolve();
 function refresh() { return queued ||= last = last.then(() => { queued = null; return view === 'due' ? goDue(false) : view === 'list' ? reload() : view === 'start' ? route() : null; }).catch(e => toast(e.message)); }
 async function reload() {
   const id = list.id;
-  let v, tree;
-  do { v = version; tree = await loadTree(id); if (view !== 'list' || list.id !== id) return; } while (v !== version);
+  let v, tree, b;
+  do { v = version; [tree, b] = await Promise.all([loadTree(id), loadBacks()]); if (view !== 'list' || list.id !== id) return; } while (v !== version);
   if (!tree.list) return home();
   const n = edit && edit.isNew && tasks.get(edit.id), after = n && before(edit.id); // a new item without text yet
-  ({ tasks, kids, list } = tree);
+  ({ tasks, kids, list } = tree); backs = b;
   if (n) { n.parent_id = rid(n.parent_id); tasks.set(n.id, n); attach(n.id, tasks.has(n.parent_id) ? n.parent_id : 0, rid(after)); }
   sel = rid(sel); anchor = rid(anchor); focusId = rid(focusId); marks = new Set([...marks].map(rid)); folded = new Set([...folded].map(rid));
   render();

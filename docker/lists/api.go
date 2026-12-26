@@ -32,6 +32,9 @@ type App struct {
 
 	running map[string]bool // changes being saved right now, by X-Op-Id
 	version string          // of the page, see newApp
+
+	titles chan titleJob
+	fetch  *http.Client // for addresses from outside
 }
 
 func newApp(st *Store, blobs Blobs) *App {
@@ -46,7 +49,8 @@ func newApp(st *Store, blobs Blobs) *App {
 		return nil
 	})
 	return &App{st: st, blobs: blobs, static: static, wake: make(chan struct{}, 1), fails: map[string]*failure{},
-		running: map[string]bool{}, version: hex.EncodeToString(h.Sum(nil))[:16]}
+		running: map[string]bool{}, version: hex.EncodeToString(h.Sum(nil))[:16],
+		titles: make(chan titleJob, 5000), fetch: newFetcher()}
 }
 
 const (
@@ -223,6 +227,9 @@ func (a *App) api(level int, f apiFunc) http.HandlerFunc {
 				}
 			}
 			write := r.Method != "GET" && r.Method != "HEAD"
+			if q.id.renew && !write {
+				a.extend(w, r)
+			}
 			if level != open && write && q.id.readOnly {
 				return nil, httpError{403, "this API key is read-only"}
 			}
@@ -322,6 +329,7 @@ func (a *App) handler() http.Handler {
 	page := func(w http.ResponseWriter, r *http.Request) { a.asset(w, r, "index.html") }
 	mux.HandleFunc("GET /{$}", page)
 	mux.HandleFunc("GET /due", page)
+	mux.HandleFunc("GET /item/{id}", page)
 	mux.HandleFunc("GET /static/{file}", func(w http.ResponseWriter, r *http.Request) { a.asset(w, r, r.PathValue("file")) })
 	// At the top level, so that it may serve all pages.
 	mux.HandleFunc("GET /sw.js", func(w http.ResponseWriter, r *http.Request) { a.asset(w, r, "sw.js") })
@@ -349,6 +357,9 @@ func (a *App) handler() http.Handler {
 	h("PUT /checklists/{id}", user, a.updateList)
 	h("DELETE /checklists/{id}", user, a.deleteList)
 	h("GET /checklists/{id}/changes", user, a.getChanges)
+	h("POST /checklists/{id}/restore", user, a.restoreList)
+	h("POST /checklists/{id}/titles", user, a.postTitles)
+	h("GET /trash", user, a.getTrash)
 	h("POST /import_checkvist", webcfg, a.importJSON)
 	h("GET /changes", user, func(q *req) (any, error) { return a.changes(q, 0) })
 	h("GET /search", across, a.search)
@@ -507,7 +518,7 @@ func (a *App) webLogin(q *req) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	a.setCookie(q.w, t, 90*86400)
+	a.setCookie(q.w, t, webSession)
 	return map[string]bool{"ok": true}, nil
 }
 
@@ -713,6 +724,9 @@ func (a *App) getTask(q *req) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if t.BacklinkIDs, err = a.backlinks(q, t.ID); err != nil {
+		return nil, err
+	}
 	out := []*Task{t}
 	for t.ParentID != 0 && len(out) < 1000 {
 		if t, err = a.st.task(a.st.db, t.ListID, t.ParentID); err != nil {
@@ -726,6 +740,26 @@ func (a *App) getTask(q *req) (any, error) {
 		}
 	}
 	return out, nil
+}
+
+// backlinks returns the items that link to an item, in text or notes.
+func (a *App) backlinks(q *req, id int64) ([]int64, error) {
+	link := fmt.Sprintf("](/item/%d)", id)
+	rows, err := a.st.db.Query(`SELECT t.id FROM tasks t JOIN lists l ON l.id=t.list_id AND l.deleted_at=0
+		WHERE t.deleted_at=0 AND (instr(t.content,?) OR t.id IN (SELECT task_id FROM notes WHERE instr(comment,?))) AND `+q.id.inLists("t.list_id")+` ORDER BY t.id`, link, link)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []int64{}
+	for rows.Next() {
+		var n int64
+		if err := rows.Scan(&n); err != nil {
+			return nil, err
+		}
+		out = append(out, n)
+	}
+	return out, rows.Err()
 }
 
 func (a *App) fields(p params) (f taskFields, err error) {
@@ -836,6 +870,9 @@ func (a *App) postTask(q *req) (any, error) {
 		t, err = a.st.task(tx, list, id)
 		return err
 	})
+	if err == nil && t.Status == 0 {
+		a.wantTitle(t.ID, t.Content, q.r.Host)
+	}
 	if err == nil && q.id.addOnly {
 		return receipt(t), nil
 	}
@@ -919,6 +956,13 @@ func (a *App) moveTask(q *req) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	below, err := q.p.num("parent_id")
+	if err != nil {
+		return nil, err
+	}
+	if below == nil {
+		below = new(int64)
+	}
 	if to == nil || *to == list {
 		return nil, badRequest("to_checklist_id must be another list")
 	}
@@ -927,7 +971,7 @@ func (a *App) moveTask(q *req) (any, error) {
 	}
 	var t *Task
 	err = a.st.tx(func(tx *sql.Tx) error {
-		if err := a.st.moveToList(tx, list, id, *to); err != nil {
+		if err := a.st.moveToList(tx, list, id, *to, *below); err != nil {
 			return err
 		}
 		t, err = a.st.task(tx, *to, id)
@@ -1062,6 +1106,13 @@ func (a *App) importText(q *req) (any, error) {
 		return err
 	})
 	sortTasks(out, func(x, y *Task) bool { return x.ID < y.ID })
+	if err == nil {
+		for _, t := range out {
+			if t.Status == 0 {
+				a.wantTitle(t.ID, t.Content, q.r.Host)
+			}
+		}
+	}
 	if err == nil && q.id.addOnly {
 		rs := []any{}
 		for _, t := range out {

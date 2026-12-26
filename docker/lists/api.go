@@ -159,6 +159,9 @@ type apiFunc func(*req) (any, error)
 const (
 	open   = iota // no login: only for logging in
 	user          // any valid login; writes need a key that may write
+	adding        // like user, and also for add-only keys: must not return existing data
+	across        // like user, and also for keys limited to lists: f checks q.id itself
+	about         // any valid key: only tells what the key may do
 	webcfg        // only the logged-in browser
 )
 
@@ -169,7 +172,10 @@ type httpError struct {
 
 func (e httpError) Error() string { return e.msg }
 
-var errLogin = httpError{401, "Unauthorized"}
+var (
+	errLogin = httpError{401, "Unauthorized"}
+	errScope = httpError{403, "this API key is limited to certain lists"}
+)
 
 func (a *App) api(level int, f apiFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -184,6 +190,15 @@ func (a *App) api(level int, f apiFunc) http.HandlerFunc {
 			}
 			if level == webcfg && q.id.kind != "web" {
 				return nil, httpError{403, "only possible in the browser"}
+			}
+			if q.id.addOnly && level != open && level != adding && level != about {
+				return nil, httpError{403, "this API key can only add items"}
+			}
+			if q.id.lists != nil && level != open && level != across && level != about {
+				n, err := q.n("id")
+				if !strings.HasPrefix(r.URL.Path, "/checklists/") || err != nil || !q.id.mayUse(n) {
+					return nil, errScope
+				}
 			}
 			write := r.Method != "GET" && r.Method != "HEAD"
 			if level != open && write && q.id.readOnly {
@@ -250,13 +265,13 @@ func (a *App) handler() http.Handler {
 	h("POST /auth/login", open, a.apiLogin)
 	h("GET /auth/refresh_token", open, a.refreshToken)
 	h("POST /auth/refresh_token", open, a.refreshToken)
-	h("GET /auth/curr_user", user, func(q *req) (any, error) {
-		return map[string]any{"id": 1, "username": cfg.username, "read_only": q.id.readOnly}, nil
+	h("GET /auth/curr_user", about, func(q *req) (any, error) {
+		return map[string]any{"id": 1, "username": cfg.username, "read_only": q.id.readOnly, "add_only": q.id.addOnly, "lists": q.id.lists}, nil
 	})
 	h("POST /session", open, a.webLogin)
 	h("DELETE /session", webcfg, a.webLogout)
 
-	h("GET /checklists", user, a.getLists)
+	h("GET /checklists", across, a.getLists)
 	h("POST /checklists", user, a.createList)
 	h("GET /checklists/{id}", user, func(q *req) (any, error) { return a.readable(q) })
 	h("PUT /checklists/{id}", user, a.updateList)
@@ -264,14 +279,14 @@ func (a *App) handler() http.Handler {
 	h("GET /checklists/{id}/changes", user, a.getChanges)
 	h("POST /import_checkvist", webcfg, a.importJSON)
 	h("GET /changes", user, func(q *req) (any, error) { return a.changes(q, 0) })
-	h("GET /search", user, a.search)
-	h("GET /due_tasks", user, func(q *req) (any, error) {
-		return a.st.tasks(a.st.db, true, `t.due<>'' AND t.status=0 AND t.deleted_at=0 AND t.list_id IN (SELECT id FROM lists WHERE deleted_at=0 AND archived=0)`)
+	h("GET /search", across, a.search)
+	h("GET /due_tasks", across, func(q *req) (any, error) {
+		return a.st.tasks(a.st.db, true, `t.due<>'' AND t.status=0 AND t.deleted_at=0 AND t.list_id IN (SELECT id FROM lists WHERE deleted_at=0 AND archived=0) AND `+q.id.inLists("t.list_id"))
 	})
 
 	h("GET /checklists/{id}/tasks", user, a.getTasks)
-	h("POST /checklists/{id}/tasks", user, a.postTask)
-	h("POST /checklists/{id}/import", user, a.importText)
+	h("POST /checklists/{id}/tasks", adding, a.postTask)
+	h("POST /checklists/{id}/import", adding, a.importText)
 	h("GET /checklists/{id}/tasks/{tid}", user, a.getTask)
 	h("PUT /checklists/{id}/tasks/{tid}", user, a.putTask)
 	h("DELETE /checklists/{id}/tasks/{tid}", user, a.deleteTask)
@@ -293,7 +308,7 @@ func (a *App) handler() http.Handler {
 	h("DELETE /checklists/{id}/tasks/{tid}/comments/{nid}", user, a.changeNote)
 	h("POST /checklists/{id}/tasks/{tid}/attachments", user, a.upload)
 	h("DELETE /checklists/{id}/tasks/{tid}/attachments/{aid}", user, a.deleteAttachment)
-	h("GET /attachments/{aid}", user, a.download)
+	h("GET /attachments/{aid}", across, a.download)
 
 	h("GET /api_keys", webcfg, a.getKeys)
 	h("POST /api_keys", webcfg, a.createKey)
@@ -451,7 +466,7 @@ func (a *App) getLists(q *req) (any, error) {
 	if order == "" {
 		order = "updated_at DESC, id DESC"
 	}
-	return a.st.lists(a.st.db, where+" ORDER BY "+order)
+	return a.st.lists(a.st.db, where+" AND "+q.id.inLists("id")+" ORDER BY "+order)
 }
 
 // noPublic: lists are never readable without a login. Refuse the request
@@ -567,7 +582,7 @@ func (a *App) search(q *req) (any, error) {
 	if s == "" {
 		return []*Task{}, nil
 	}
-	cond := `t.deleted_at=0 AND t.list_id IN (SELECT id FROM lists WHERE deleted_at=0)`
+	cond := `t.deleted_at=0 AND t.list_id IN (SELECT id FROM lists WHERE deleted_at=0) AND ` + q.id.inLists("t.list_id")
 	var args []any
 	for _, w := range strings.Fields(s) {
 		cond += ` AND t.content LIKE ? ESCAPE '\'`
@@ -727,6 +742,9 @@ func (a *App) postTask(q *req) (any, error) {
 	if f.content == nil {
 		return nil, badRequest("task[content] is missing")
 	}
+	if q.id.addOnly && f.status != nil && *f.status != 0 { // could close the parent
+		return nil, badRequest("add-only keys can only add open items")
+	}
 	var t *Task
 	err = a.st.tx(func(tx *sql.Tx) error {
 		if _, err := a.st.list(tx, list); err != nil {
@@ -739,7 +757,16 @@ func (a *App) postTask(q *req) (any, error) {
 		t, err = a.st.task(tx, list, id)
 		return err
 	})
+	if err == nil && q.id.addOnly {
+		return receipt(t), nil
+	}
 	return t, err
+}
+
+// receipt is the answer for add-only keys: only what they have sent. Position
+// or parent would tell something about the rest of the list.
+func receipt(t *Task) map[string]any {
+	return map[string]any{"id": t.ID, "checklist_id": t.ListID, "content": t.Content}
 }
 
 func (a *App) putTask(q *req) (any, error) {
@@ -815,6 +842,9 @@ func (a *App) moveTask(q *req) (any, error) {
 	}
 	if to == nil || *to == list {
 		return nil, badRequest("to_checklist_id must be another list")
+	}
+	if !q.id.mayUse(*to) {
+		return nil, errScope
 	}
 	var t *Task
 	err = a.st.tx(func(tx *sql.Tx) error {
@@ -898,6 +928,9 @@ func (a *App) importText(q *req) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if q.id.addOnly && status != nil && *status != 0 {
+		return nil, badRequest("add-only keys can only add open items")
+	}
 	zero := int64(0)
 	if parent == nil {
 		parent = &zero
@@ -950,6 +983,13 @@ func (a *App) importText(q *req) (any, error) {
 		return err
 	})
 	sortTasks(out, func(x, y *Task) bool { return x.ID < y.ID })
+	if err == nil && q.id.addOnly {
+		rs := []any{}
+		for _, t := range out {
+			rs = append(rs, receipt(t))
+		}
+		return rs, nil
+	}
 	return out, err
 }
 
@@ -1021,7 +1061,7 @@ func (a *App) changeNote(q *req) (any, error) {
 // --- API keys and webhooks ---
 
 func (a *App) getKeys(*req) (any, error) {
-	rows, err := a.st.db.Query(`SELECT id,name,read_only,created_at FROM api_keys ORDER BY id`)
+	rows, err := a.st.db.Query(`SELECT id,name,read_only,add_only,lists,created_at FROM api_keys ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -1029,12 +1069,16 @@ func (a *App) getKeys(*req) (any, error) {
 	out := []any{}
 	for rows.Next() {
 		var id, c int64
-		var name string
-		var ro bool
-		if err := rows.Scan(&id, &name, &ro, &c); err != nil {
+		var name, lists string
+		var ro, add bool
+		if err := rows.Scan(&id, &name, &ro, &add, &lists, &c); err != nil {
 			return nil, err
 		}
-		out = append(out, map[string]any{"id": id, "name": name, "read_only": ro, "created_at": stamp(c)})
+		var ids []int64 // null = all lists
+		if lists != "" {
+			ids, _ = parseIDs(lists)
+		}
+		out = append(out, map[string]any{"id": id, "name": name, "read_only": ro, "add_only": add, "lists": ids, "created_at": stamp(c)})
 	}
 	return out, rows.Err()
 }
@@ -1044,8 +1088,27 @@ func (a *App) createKey(q *req) (any, error) {
 	if name == "" {
 		return nil, badRequest("name is missing")
 	}
+	if q.p.on("read_only") && q.p.on("add_only") {
+		return nil, badRequest("a key is either read_only or add_only")
+	}
+	lists := ""
+	if v := q.p.str("lists"); v != nil {
+		ids, err := parseIDs(*v)
+		if err != nil {
+			return nil, err
+		}
+		if len(ids) == 0 { // never create a key for everything by mistake
+			return nil, badRequest("lists is empty: choose lists, or leave it out for all")
+		}
+		for _, id := range ids {
+			if _, err := a.st.list(a.st.db, id); err != nil {
+				return nil, badRequest(fmt.Sprintf("there is no list %d", id))
+			}
+		}
+		lists = joinIDs(ids)
+	}
 	key := randomToken()
-	r, err := a.st.db.Exec(`INSERT INTO api_keys(name,hash,read_only,created_at) VALUES(?,?,?,?)`, name, hash(key), q.p.on("read_only"), now())
+	r, err := a.st.db.Exec(`INSERT INTO api_keys(name,hash,read_only,add_only,lists,created_at) VALUES(?,?,?,?,?,?)`, name, hash(key), q.p.on("read_only"), q.p.on("add_only"), lists, now())
 	if err != nil {
 		return nil, err
 	}
@@ -1065,8 +1128,8 @@ func (a *App) deleteRow(q *req, table string) (any, error) {
 	if n, _ := r.RowsAffected(); n == 0 {
 		return nil, errNotFound
 	}
-	if table == "api_keys" { // tokens do not record their key, so end them all
-		if _, err := a.st.db.Exec(`DELETE FROM tokens WHERE kind<>'web'`); err != nil {
+	if table == "api_keys" {
+		if _, err := a.st.db.Exec(`DELETE FROM tokens WHERE kind=?`, fmt.Sprintf("key:%d", id)); err != nil {
 			return nil, err
 		}
 	}

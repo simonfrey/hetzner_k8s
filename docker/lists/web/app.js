@@ -424,23 +424,40 @@ const newList = name => name.trim() && guard(api('POST', '/checklists.json', { c
 const updateList = c => guard(api('PUT', listURL(), { checklist: c }).then(l => { list = l; render(); }));
 
 async function settings() {
-  let css, keys, hooks;
-  try { [css, keys, hooks] = await Promise.all([api('GET', '/custom_css'), api('GET', '/api_keys'), api('GET', '/webhooks')]); } catch (e) { return toast(e.message); }
-  const line = (kind, x, text) => `<div class="row"><span>${esc(text)}</span><button data-del="${kind}/${x.id}">Delete</button></div>`;
+  let css, keys, hooks, all, old, ios;
+  try {
+    [css, keys, hooks, all, old, ios] = await Promise.all([api('GET', '/custom_css'), api('GET', '/api_keys'), api('GET', '/webhooks'),
+      api('GET', '/checklists.json'), api('GET', '/checklists.json?archived=1'), fetch('/static/ios-share.js').then(r => r.text())]);
+  } catch (e) { return toast(e.message); }
+  const names = new Map([...all, ...old].map(l => [l.id, l.name]));
+  const scope = k => [k.read_only ? 'read-only' : k.add_only ? 'add only' : 'full access', k.lists ? k.lists.map(id => names.get(id) || `deleted list ${id}`).join(', ') : 'all lists'].join(' · ');
+  const line = (kind, x, text) => `<div class="row"><span>${esc(text)}</span>${kind === 'api_keys' && !x.read_only ? `<button data-ios="${x.id}">Copy iOS script</button>` : ''}<button data-del="${kind}/${x.id}">Delete</button></div>`;
   openDlg(`<h2>Settings</h2>
     <h3>Custom CSS</h3><textarea class="css" spellcheck="false" autofocus></textarea><button data-do="css">Save CSS</button>
-    <h3>API keys</h3>${keys.map(k => line('api_keys', k, k.name + (k.read_only ? ' (read-only)' : ''))).join('')}
-    <div class="row"><input id="kname" placeholder="Name, e.g. links page"><label><input type="checkbox" id="kro"> read-only</label><button data-do="key">Create</button></div>
+    <h3>API keys</h3>${keys.map(k => line('api_keys', k, `${k.name} (${scope(k)})`)).join('')}
+    <div class="row"><input id="kname" placeholder="Name, e.g. links page"><select id="kaccess" aria-label="Access"><option value="">Full access</option><option value="read_only">Read-only</option><option value="add_only">Add only</option></select>
+      <select id="kscope" aria-label="Lists"><option value="">All lists</option><option value="some">Only…</option></select><button data-do="key">Create</button></div>
+    <div id="klists" hidden>${all.map(l => `<label><input type="checkbox" value="${l.id}"> ${esc(l.name)}</label>`).join('')}</div>
+    <p class="hint">Add only: can create items, but not read, change or delete any. For sharing from an iPhone, create such a key, copy its iOS script into a new script in the app Scriptable, turn on URLs and Text for the share sheet in the script's settings, then run it once to save the key.</p>
     <h3>Webhooks</h3>${hooks.map(h => line('webhooks', h, h.url + (h.checklist_id ? ` (list ${h.checklist_id})` : ' (all lists)') + (h.last_error ? ` – failing: ${h.last_error}` : ''))).join('')}
     <div class="row"><input id="hurl" placeholder="https://…"><input id="hlist" placeholder="List id, empty = all"><button data-do="hook">Create</button></div>
     <p id="secret"></p><button data-do="logout">Log out</button>`);
   dlg.querySelector('.css').value = css.css;
+  $('#kscope').addEventListener('change', e => { $('#klists').hidden = !e.target.value; });
   dlg.querySelectorAll('button').forEach(b => b.addEventListener('click', async () => {
     try {
+      if (b.dataset.ios) {
+        const k = keys.find(k => k.id === +b.dataset.ios), to = (k.lists || all.map(l => l.id)).filter(id => names.has(id)).map(id => ({ name: names.get(id), id }));
+        await navigator.clipboard.writeText(ios.replace("const SERVER = '';", () => `const SERVER = ${JSON.stringify(location.origin)};`).replace('const LISTS = [];', () => `const LISTS = ${JSON.stringify(to)};`));
+        return toast('Script copied');
+      }
       if (b.dataset.del) { await api('DELETE', '/' + b.dataset.del); return settings(); }
       if (b.dataset.do === 'css') { await api('PUT', '/custom_css', { css: dlg.querySelector('.css').value }); $('link[href^="/custom.css"]').href = '/custom.css?' + Date.now(); return toast('CSS saved'); }
       if (b.dataset.do === 'logout') { await api('DELETE', '/session'); location.href = '/'; return; }
-      const r = b.dataset.do === 'key' ? await api('POST', '/api_keys', { name: $('#kname').value, read_only: $('#kro').checked })
+      const key = { name: $('#kname').value };
+      if ($('#kaccess').value) key[$('#kaccess').value] = 1;
+      if ($('#kscope').value) key.lists = [...dlg.querySelectorAll('#klists :checked')].map(x => +x.value);
+      const r = b.dataset.do === 'key' ? await api('POST', '/api_keys', key)
         : await api('POST', '/webhooks', { url: $('#hurl').value.trim(), checklist_id: $('#hlist').value.trim() });
       await settings();
       $('#secret').innerHTML = `Copy this now, it is not shown again:<br><code>${esc(r.key || r.secret)}</code>`;

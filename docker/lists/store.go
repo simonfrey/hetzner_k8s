@@ -43,7 +43,8 @@ CREATE TABLE IF NOT EXISTS orphans(key TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS tokens(hash TEXT PRIMARY KEY, kind TEXT NOT NULL, created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS api_keys(
   id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, hash TEXT NOT NULL UNIQUE,
-  read_only INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
+  read_only INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL,
+  add_only INTEGER NOT NULL DEFAULT 0, lists TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS webhooks(
   id INTEGER PRIMARY KEY AUTOINCREMENT, url TEXT NOT NULL, list_id INTEGER NOT NULL DEFAULT 0,
   secret TEXT NOT NULL, last_rev INTEGER NOT NULL, last_error TEXT NOT NULL DEFAULT '');
@@ -69,7 +70,25 @@ func openStore(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
-	return &Store{db}, nil
+	s := &Store{db}
+	if err := s.tx(migrate); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+// migrate updates databases and backups from before keys had a scope.
+func migrate(tx *sql.Tx) error {
+	var n int
+	if err := tx.QueryRow(`SELECT count(*) FROM pragma_table_info('api_keys') WHERE name='lists'`).Scan(&n); err != nil || n > 0 {
+		return err
+	}
+	// Old API tokens do not say which key they belong to: log in again.
+	_, err := tx.Exec(`ALTER TABLE api_keys ADD COLUMN add_only INTEGER NOT NULL DEFAULT 0;
+		ALTER TABLE api_keys ADD COLUMN lists TEXT NOT NULL DEFAULT '';
+		DELETE FROM tokens WHERE kind<>'web'`)
+	return err
 }
 
 func (s *Store) tx(f func(*sql.Tx) error) error {

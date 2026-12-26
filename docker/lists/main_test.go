@@ -488,3 +488,146 @@ func BenchmarkBigList(b *testing.B) {
 		}
 	})
 }
+
+func TestKeyScopes(t *testing.T) {
+	e := setup(t)
+	full := e.tok
+	mine, other := e.newList(), e.newList()
+	x, y := e.add(mine, "mine secret", 0), e.add(other, "other secret", 0)
+	att := func(tid int64) string {
+		if _, err := e.a.st.db.Exec(`INSERT INTO attachments(task_id,name,content_type,size,key,created_at) VALUES(?,'f','text/plain',1,'k',1)`, tid); err != nil {
+			t.Fatal(err)
+		}
+		var id int64
+		e.a.st.db.QueryRow(`SELECT max(id) FROM attachments`).Scan(&id)
+		return "/attachments/" + p(id)
+	}
+	mineAtt, otherAtt := att(x.ID), att(y.ID)
+	e.a.blobs.Put(context.Background(), "k", strings.NewReader("x"), 1, "text/plain")
+	web, err := e.a.newToken(identity{kind: "web"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	create := func(body string, want int) (key struct {
+		ID  int64
+		Key string
+	}) {
+		r := httptest.NewRequest("POST", "https://lists.example/api_keys", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Origin", "https://lists.example")
+		r.Header.Set("Cookie", cookieName+"="+web)
+		e.do(r, want, &key)
+		return
+	}
+	create(`{"name":"x","lists":[]}`, 400)
+	create(`{"name":"x","lists":["a"]}`, 400)
+	create(`{"name":"x","lists":[999]}`, 400)
+	create(`{"name":"x","read_only":1,"add_only":1}`, 400)
+
+	m, o := "/checklists/"+p(mine), "/checklists/"+p(other)
+	item := m + "/tasks/" + p(x.ID)
+	type call struct{ method, path, body string }
+	// Every route a key can reach, on the allowed list.
+	all := []call{
+		{"GET", "/checklists", ""}, {"POST", "/checklists", "checklist[name]=n"}, {"GET", "/changes?since=0", ""}, {"GET", "/search?q=secret", ""}, {"GET", "/due_tasks", ""},
+		{"GET", "/webhooks", ""}, {"POST", "/webhooks", "url=https://x.example"}, {"DELETE", "/webhooks/" + p(mine), ""}, {"GET", mineAtt, ""}, {"GET", otherAtt, ""},
+		{"GET", m, ""}, {"GET", m + "/changes?since=0", ""}, {"GET", m + "/tasks", ""}, {"GET", item, ""}, {"GET", item + "/comments", ""},
+		{"PUT", m, "checklist[name]=n"}, {"DELETE", m, ""}, {"PUT", item, "task[content]=n"}, {"POST", item, "_method=put&task[content]=n"}, {"DELETE", item, ""},
+		{"POST", item + "/close", ""}, {"POST", item + "/reopen", ""}, {"POST", item + "/invalidate", ""}, {"POST", item + "/restore", ""}, {"POST", item + "/move", "to_checklist_id=" + p(other)},
+		{"POST", item + "/tags", "tags=a"}, {"POST", item + "/comments", "comment[comment]=c"}, {"PUT", item + "/comments/1", "comment[comment]=c"}, {"DELETE", item + "/comments/1", ""},
+		{"POST", item + "/attachments", ""}, {"DELETE", item + "/attachments/1", ""}, {"GET", "/api_keys", ""}, {"POST", "/api_keys", "name=n"}, {"GET", "/custom_css", ""},
+	}
+
+	// Add only: every way in (key, basic auth, login, refresh) can add and nothing else.
+	k := create(`{"name":"phone","add_only":1,"lists":[`+p(mine)+`]}`, 200)
+	var tk struct{ Token string }
+	e.tok = ""
+	e.form("POST", "/auth/login", "username=simon&remote_key="+k.Key, 200, &tk)
+	e.form("POST", "/auth/refresh_token", "old_token="+tk.Token, 200, &tk)
+	for _, tok := range []string{k.Key, tk.Token} {
+		e.tok = tok
+		for _, c := range all {
+			e.form(c.method, c.path, c.body, 403, nil)
+		}
+		e.form("POST", o+"/tasks", "task[content]=x", 403, nil)
+		e.form("POST", o+"/import", "import_content=x", 403, nil)
+		e.form("POST", "/checklists/999/tasks", "task[content]=x", 403, nil)
+		e.form("POST", m+"/tasks", "task[content]=x&task[status]=1&task[parent_id]="+p(x.ID), 400, nil)
+		var got map[string]any
+		e.form("POST", m+"/tasks.json", "task[content]=new", 200, &got)
+		if len(got) != 3 || got["content"] != "new" {
+			t.Fatal(got)
+		}
+		var many []map[string]any
+		e.form("POST", m+"/import", "import_content="+url.QueryEscape("a\n  b"), 200, &many)
+		if len(many) != 2 || len(many[0]) != 3 {
+			t.Fatal(many)
+		}
+	}
+	e.form("GET", "/auth/curr_user", "", 200, nil)
+	r := httptest.NewRequest("GET", m+"/tasks", nil)
+	r.SetBasicAuth("simon", k.Key)
+	e.do(r, 403, nil)
+
+	// Full access to one list.
+	k2 := create(`{"name":"one","lists":[`+p(mine)+`]}`, 200)
+	e.tok = k2.Key
+	for _, u := range []string{o, o + "/tasks", o + "/changes?since=0", o + "/tasks/" + p(y.ID), "/changes?since=0", "/webhooks"} {
+		e.form("GET", u, "", 403, nil)
+	}
+	e.form("GET", otherAtt, "", 404, nil)
+	e.form("GET", mineAtt, "", 200, nil)
+	e.form("POST", "/checklists", "checklist[name]=n", 403, nil)
+	e.form("POST", "/webhooks", "url=https://x.example&checklist_id="+p(mine), 403, nil)
+	e.form("POST", item+"/move", "to_checklist_id="+p(other), 403, nil)
+	e.form("GET", m+"/tasks/"+p(y.ID), "", 404, nil)
+	e.form("POST", item+"/tags", "tags=a&task_ids="+p(y.ID), 404, nil)
+	e.form("PUT", item, "task[due_date]=today", 200, nil)
+	var ls []List
+	e.form("GET", "/checklists", "", 200, &ls)
+	var found, due []Task
+	e.form("GET", "/search?q=secret", "", 200, &found)
+	e.form("GET", "/due_tasks", "", 200, &due)
+	if len(ls) != 1 || ls[0].ID != mine || len(found) != 1 || found[0].ID != x.ID || len(due) != 1 {
+		t.Fatal(ls, found, due)
+	}
+
+	// Deleting a key ends its own logins, not those of others.
+	e.tok = ""
+	r = httptest.NewRequest("DELETE", "https://lists.example/api_keys/"+p(k.ID), nil)
+	r.Header.Set("Origin", "https://lists.example")
+	r.Header.Set("Cookie", cookieName+"="+web)
+	e.do(r, 200, nil)
+	e.tok = tk.Token
+	e.form("GET", "/auth/curr_user", "", 401, nil)
+	e.tok = full
+	e.form("GET", o+"/tasks", "", 200, nil)
+}
+
+func TestMigrateKeys(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE api_keys(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, hash TEXT NOT NULL UNIQUE, read_only INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
+		CREATE TABLE tokens(hash TEXT PRIMARY KEY, kind TEXT NOT NULL, created_at INTEGER NOT NULL);
+		INSERT INTO api_keys(name,hash,read_only,created_at) VALUES('old','` + hash("old-key") + `',1,1);
+		INSERT INTO tokens VALUES('a','api-ro',1),('b','web',1)`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	for range 2 {
+		st, err := openStore(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, ok := (&App{st: st}).apiKey("old-key")
+		var n int
+		st.db.QueryRow(`SELECT count(*) FROM tokens`).Scan(&n)
+		if !ok || !id.readOnly || id.addOnly || id.lists != nil || n != 1 {
+			t.Fatal(id, ok, n)
+		}
+		st.db.Close()
+	}
+}

@@ -150,13 +150,16 @@ func (a *App) download(q *req) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	var id int64
-	err = a.st.db.QueryRow(`SELECT a.id FROM attachments a JOIN tasks t ON t.id=a.task_id JOIN lists l ON l.id=t.list_id
-		WHERE a.id=? AND t.deleted_at=0 AND l.deleted_at=0`, aid).Scan(&id)
+	var id, list int64
+	err = a.st.db.QueryRow(`SELECT a.id,t.list_id FROM attachments a JOIN tasks t ON t.id=a.task_id JOIN lists l ON l.id=t.list_id
+		WHERE a.id=? AND t.deleted_at=0 AND l.deleted_at=0`, aid).Scan(&id, &list)
 	if err == sql.ErrNoRows {
 		return nil, errNotFound
 	} else if err != nil {
 		return nil, err
+	}
+	if !q.id.mayUse(list) {
+		return nil, errNotFound
 	}
 	if a.blobs == nil {
 		return nil, errNoStorage

@@ -8,6 +8,8 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -17,7 +19,44 @@ const cookieName = "lists_session"
 type identity struct {
 	kind     string // "", "web", "api"
 	readOnly bool
-	list     int64 // not 0: may only read the items of this list
+	addOnly  bool    // may add, but not read, change or delete anything
+	lists    []int64 // not nil: may only use these lists
+	key      int64   // the API key this login comes from, 0 = account password
+	list     int64   // not 0: may only read the items of this list
+}
+
+// mayUse reports whether the login covers a list.
+func (id identity) mayUse(list int64) bool { return id.lists == nil || slices.Contains(id.lists, list) }
+
+// inLists is an SQL condition that limits column to the lists of the login.
+// The ids are numbers from our own table, so they are safe to put in.
+func (id identity) inLists(column string) string {
+	if id.lists == nil {
+		return "1=1"
+	}
+	return column + " IN (" + joinIDs(id.lists) + ")"
+}
+
+func joinIDs(ids []int64) string {
+	var s []string
+	for _, n := range ids {
+		s = append(s, strconv.FormatInt(n, 10))
+	}
+	return strings.Join(s, ",")
+}
+
+// parseIDs reads "1,2". The result is never nil, so a broken value allows no
+// list instead of all.
+func parseIDs(s string) ([]int64, error) {
+	out := []int64{}
+	for _, x := range splitTags(s) {
+		n, err := strconv.ParseInt(x, 10, 64)
+		if err != nil {
+			return []int64{}, badRequest("lists must be list ids")
+		}
+		out = append(out, n)
+	}
+	return out, nil
 }
 
 type failure struct {
@@ -78,11 +117,19 @@ func (a *App) failed(ip string) {
 }
 
 func (a *App) apiKey(key string) (identity, bool) {
-	var ro bool
-	if a.st.db.QueryRow(`SELECT read_only FROM api_keys WHERE hash=?`, hash(key)).Scan(&ro) != nil {
+	return a.keyWhere("hash=?", hash(key))
+}
+
+func (a *App) keyWhere(cond string, arg any) (identity, bool) {
+	id := identity{kind: "api"}
+	var lists string
+	if a.st.db.QueryRow(`SELECT id,read_only,add_only,lists FROM api_keys WHERE `+cond, arg).Scan(&id.key, &id.readOnly, &id.addOnly, &lists) != nil {
 		return identity{}, false
 	}
-	return identity{kind: "api", readOnly: ro}, true
+	if lists != "" {
+		id.lists, _ = parseIDs(lists)
+	}
+	return id, true
 }
 
 // checkLogin accepts the account password or an API key as the secret.
@@ -109,13 +156,17 @@ func (a *App) token(tok string, maxAge int64) (identity, bool) {
 	if now()-created > maxAge {
 		return identity{}, false
 	}
-	return identity{kind: strings.TrimSuffix(kind, "-ro"), readOnly: strings.HasSuffix(kind, "-ro")}, true
+	// Tokens of a key always have the rights the key has now, and end with it.
+	if key, ok := strings.CutPrefix(kind, "key:"); ok {
+		return a.keyWhere("id=?", key)
+	}
+	return identity{kind: kind}, true
 }
 
 func (a *App) newToken(id identity) (string, error) {
 	kind := id.kind
-	if id.readOnly {
-		kind += "-ro"
+	if id.key != 0 {
+		kind = "key:" + strconv.FormatInt(id.key, 10)
 	}
 	t := randomToken()
 	_, err := a.st.db.Exec(`INSERT INTO tokens VALUES(?,?,?)`, hash(t), kind, now())
@@ -140,7 +191,7 @@ func (a *App) identify(r *http.Request, p params) identity {
 		}
 		// Only accepted here, not as a login, so it can never become a wider token.
 		if cfg.siteKey != "" && equal(tok, cfg.siteKey) {
-			return identity{"api", true, cfg.siteList}
+			return identity{kind: "api", readOnly: true, list: cfg.siteList}
 		}
 		if id, ok := a.apiKey(tok); ok {
 			return id

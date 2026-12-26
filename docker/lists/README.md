@@ -24,6 +24,16 @@ Same paths and JSON as the [Checkvist API](https://checkvist.com/auth/api): logi
 
 Not there: XML, `repeat`, assignees, `replace_existing` and OPML in imports, list roles, public lists. Nothing can be read without a login; `checklist[public]=1` is refused.
 
+Keys are created under Settings, each with an access type and either all or only certain lists:
+
+| Access | May do |
+|---|---|
+| Full access | Everything except settings and keys |
+| Read-only | Read |
+| Add only | `POST /checklists/ID/tasks` and `POST /checklists/ID/import`. Reads, changes and deletes nothing; the answer has only the id and text of the new item |
+
+A key for certain lists gets 403 for all others, cannot create lists or webhooks, and `/checklists`, `/search` and `/due_tasks` show it only its own. `GET /auth/curr_user` tells what a key may do. Deleting a key also ends its logins.
+
 `LISTS_SITE_KEY` (from Terraform) is the key of simon-frey.com/links. It can only read the items of the list in `LISTS_SITE_LIST`.
 
 Additional:
@@ -44,6 +54,17 @@ Additional:
 Creating and changing items also accepts `after_id` (0 = first) instead of `task[position]`.
 
 Webhooks get a POST with `event`, `rev`, `tasks` and `removed`. `X-Lists-Signature` is `sha256=` plus the HMAC-SHA256 of the body with the secret shown at creation. Delivery is at least once and repeated until it succeeds.
+
+## Sharing from iOS
+
+With the app [Scriptable](https://scriptable.app/):
+
+1. In Settings, create a key: "Add only", and only the lists to share to.
+2. Press "Copy iOS script" next to it and paste it into a new script in Scriptable.
+3. In the settings of that script, turn on URLs and Text as share sheet inputs.
+4. Run it once in Scriptable and paste the key. It is kept in the iOS keychain, not in the script.
+
+Then: Share > Run Script > the script. It suggests the page title and asks for the list. To add below a certain item, add `parent: <item id>` to the list in the second line of the script. Source: `web/ios-share.js`.
 
 ## Custom CSS
 

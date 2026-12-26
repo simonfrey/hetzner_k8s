@@ -50,6 +50,10 @@ dialog h3 { margin: 1.4em 0 .4em; font-size: 1em; }
 dialog input:not([type=checkbox]), dialog textarea { width: 100%; }
 dialog textarea { min-height: 8em; }
 dialog textarea.css { font-family: monospace; min-height: 14em; }
+dialog select { background: var(--bg); color: #fff; font: inherit; border: 0; border-bottom: 1px solid var(--dim); padding: .35em; }
+dialog .hint { color: var(--dim); font-size: .85em; }
+#klists { max-height: 14em; overflow: auto; margin: .5em 0; }
+#klists label { display: block; padding: .2em 0; }
 dialog .row { display: flex; gap: .6em; align-items: center; }
 dialog .row > span { flex: 1; overflow-wrap: anywhere; }
 .pick { list-style: none; margin: .6em 0 0; padding: 0; }
@@ -64,5 +68,5 @@ kbd { font: .85em monospace; border: 1px solid var(--line); border-radius: 3px; 
 #toast:empty { display: none; }
 .login { max-width: 20em; margin: 12vh auto; display: grid; gap: 1em; }
 .login button { border: 1px solid var(--nav); }
-@media (max-width: 700px) { .topbar, .content { padding-left: .8em; padding-right: .8em; } .keys { columns: 1; } .task { margin-left: calc(var(--d) * 1em); } }
+@media (max-width: 700px) { .topbar, .content { padding-left: .8em; padding-right: .8em; } .keys { columns: 1; } dialog .row { flex-wrap: wrap; } .task { margin-left: calc(var(--d) * 1em); } }
 @media print { .topbar, #toast { display: none; } }

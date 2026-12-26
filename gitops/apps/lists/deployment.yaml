@@ -26,7 +26,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: lists
-          image: ghcr.io/simonfrey/hetzner_k8s/lists:60b2e917ba21a3201b15d1fa589223ecaa7ae6af # docker/lists
+          image: ghcr.io/simonfrey/hetzner_k8s/lists:3f342cc6b53a5d85fd38844d808bcfcb2c4ed55e # docker/lists
           env:
             - name: LISTS_USERNAME
               value: simon

@@ -445,7 +445,7 @@ func TestImportList(t *testing.T) {
 	e := setup(t)
 	var ts []cvTask
 	json.Unmarshal([]byte(`[{"id":50,"parent_id":0,"position":1,"content":"p","status":0,"due":"2024/05/03","tags_as_text":"x, y","created_at":"2020/01/02 03:04:05 +0000","updated_at":"","details":{"uploads_count":2}},
-		{"id":40,"parent_id":50,"position":1,"content":"c","status":1,"due":null,"notes":[{"comment":"n","created_at":"2020/01/02 03:04:05 +0000"}]}]`), &ts)
+		{"id":40,"parent_id":50,"position":1,"content":"c","status":1,"due":null,"created_at":null,"updated_at":"2019/01/02 03:04:05 +0000","details":{"uploads_count":"3"},"notes":[{"comment":"n","created_at":"2020/01/02 03:04:05 +0000"}]}]`), &ts)
 	for i, want := range []bool{true, false} {
 		if done, err := e.a.st.importList(cvList{ID: 77, Name: "Old", CreatedAt: "2020/01/02 03:04:05 +0000"}, ts); err != nil || done != want {
 			t.Fatal(i, done, err)
@@ -454,6 +454,9 @@ func TestImportList(t *testing.T) {
 	x, err := e.a.st.task(e.a.st.db, 77, 50)
 	if err != nil || x.CreatedAt != "2020/01/02 03:04:05 +0000" || *x.Due != "2024/05/03" || x.TagsText != "x, y" || x.Children[0] != 40 || ts[0].Details.Uploads != 2 {
 		t.Fatalf("%+v %v", x, err)
+	}
+	if c, err := e.a.st.task(e.a.st.db, 77, 40); err != nil || c.CreatedAt != "2019/01/02 03:04:05 +0000" || ts[1].Details.Uploads != 3 {
+		t.Fatalf("%+v %v", c, err)
 	}
 	if n := e.add(77, "new", 0); n.ID <= 50 {
 		t.Fatal("id reused")

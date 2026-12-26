@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -26,6 +27,19 @@ func stampOr(s string, def int64) int64 {
 	return def
 }
 
+// flexInt reads a number that Checkvist sometimes sends as text ("2").
+type flexInt int
+
+func (f *flexInt) UnmarshalJSON(b []byte) error {
+	s := strings.Trim(string(b), `"`)
+	if s == "" || s == "null" {
+		return nil
+	}
+	n, err := strconv.Atoi(s)
+	*f = flexInt(n)
+	return err
+}
+
 type cvTask struct {
 	ID        int64  `json:"id"`
 	ParentID  int64  `json:"parent_id"`
@@ -38,7 +52,7 @@ type cvTask struct {
 	CreatedAt string `json:"created_at"`
 	UpdatedAt string `json:"updated_at"`
 	Details   struct {
-		Uploads int `json:"uploads_count"`
+		Uploads flexInt `json:"uploads_count"`
 	} `json:"details"`
 	Notes []struct {
 		Comment   string `json:"comment"`
@@ -135,7 +149,7 @@ func importCheckvist(args []string) error {
 		}
 		up := 0
 		for _, t := range ts {
-			up += t.Details.Uploads
+			up += int(t.Details.Uploads)
 			if t.Details.Uploads > 0 {
 				fmt.Printf("  has %d file(s), copy by hand: https://checkvist.com/checklists/%d/tasks/%d\n", t.Details.Uploads, l.ID, t.ID)
 			}
@@ -182,7 +196,7 @@ func (s *Store) importList(l cvList, ts []cvTask) (bool, error) {
 			return err
 		}
 		for _, t := range ts {
-			created := stampOr(t.CreatedAt, t0)
+			created := stampOr(t.CreatedAt, stampOr(t.UpdatedAt, t0)) // old items have no created_at
 			due := t.Due
 			if d, ok := parseDue(due, time.Now().In(cfg.loc)); ok {
 				due = d

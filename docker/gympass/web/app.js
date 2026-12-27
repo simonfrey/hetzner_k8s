@@ -1,14 +1,21 @@
 "use strict";
 // State lives in the URL hash so a comparison can be shared:
-// #q=text&p=You:usc.classic,wellpass.wellpass;Anna:wellhub.gold
+// #q=text&p=Du:usc.classic,wellpass.wellpass;Anna:wellhub.gold
 (function () {
   const PAGE = 100;
   const SHORT = { usc: "USC", wellpass: "Wellpass", wellhub: "Wellhub", epassi: "Epassi", classpass: "ClassPass" };
-  const markers = new Map(); // venue -> Leaflet marker, for "show on map"
+  // South-west and north-east corner of Germany; the map can't leave it.
+  const GERMANY = [[47.2, 5.8], [55.1, 15.1]];
+  const num = (n) => n.toLocaleString("de-DE");
+  const date = (iso) => iso.slice(0, 10).split("-").reverse().join(".");
+  // Names from links and visits from the time the page was in English.
+  const germanName = (n) => (n === "You" ? "Du" : n.replace(/^Friend( \d+)?$/, (_, i) => "Person " + (i ? +i + 1 : 2)));
   let data = null;
-  let state = { q: "", people: [{ name: "You", passes: [] }] };
+  let state = { q: "", people: [{ name: "Du", passes: [] }] };
   let shown = PAGE;
   let cityNames = {};
+  let cityByName = new Map(); // lower-case name, with and without "(Bundesland)" -> city ids
+  let results = []; // current matches, drawn by drawMarkers()
   let map = null, layer = null, lastFit = null;
   // Same breakpoint as style.css: below it the map and the list take turns.
   const desktop = matchMedia("(min-width: 900px) and (min-height: 560px)");
@@ -38,12 +45,12 @@
     if (p) {
       state.people = p.split(";").map((chunk, i) => {
         const [name, passes] = chunk.includes(":") ? chunk.split(":") : [chunk, ""];
-        return { name: name || (i ? "Friend " + i : "You"), passes: (passes || "").split(",").filter(Boolean).slice(0, 1) };
+        return { name: name ? germanName(name) : (i ? "Person " + (i + 1) : "Du"), passes: (passes || "").split(",").filter(Boolean).slice(0, 1) };
       });
     } else {
       try {
         const saved = JSON.parse(localStorage.getItem("gympass-people") || "null");
-        if (Array.isArray(saved) && saved.length) state.people = saved.map((p) => ({ ...p, passes: (p.passes || []).slice(0, 1) }));
+        if (Array.isArray(saved) && saved.length) state.people = saved.map((p) => ({ ...p, name: germanName(String(p.name || "?")), passes: (p.passes || []).slice(0, 1) }));
       } catch (e) { /* ignore */ }
     }
   }
@@ -81,10 +88,10 @@
 
   // ---- rendering: controls ----------------------------------------------------
   function passSelect(value) {
-    const s = el("select", { "aria-label": "Membership" });
-    s.append(el("option", { value: "", text: "Choose a membership…" }));
+    const s = el("select", { "aria-label": "Mitgliedschaft" });
+    s.append(el("option", { value: "", text: "Mitgliedschaft wählen…" }));
     for (const [key, p] of Object.entries(data.providers)) {
-      const g = el("optgroup", { label: p.name + (p.access === "employer" ? " (employer)" : "") });
+      const g = el("optgroup", { label: p.name + (p.access === "employer" ? " (über Arbeitgeber)" : "") });
       for (const plan of p.plans) {
         const o = el("option", { value: key + "." + plan.key, text: planLabel(p, plan) });
         g.append(o);
@@ -108,7 +115,7 @@
       else rm.addEventListener("click", () => { state.people.splice(pi, 1); renderPeople(); update(); });
       // One membership per person.
       const sel = passSelect(person.passes[0] || "");
-      sel.setAttribute("aria-label", "Membership of " + person.name);
+      sel.setAttribute("aria-label", "Mitgliedschaft von " + person.name);
       sel.addEventListener("change", () => { person.passes = sel.value ? [sel.value] : []; update(); });
       node.querySelector(".pass").append(sel);
       box.append(node);
@@ -123,19 +130,22 @@
   }
 
   function renderSources() {
-    const only = (p) => (p.cities ? ", only " + p.cities.map((c) => cityNames[c] || c).join(" and ") : "");
-    const parts = Object.values(data.providers).map((p) => `${p.name}: ${p.count.toLocaleString()} studios (${p.scraped_at.slice(0, 10)}${only(p)})`);
+    const only = (p) => (p.cities ? ", bisher nur " + (p.cities.length > 3 ? p.cities.length + " Großstädte" : p.cities.map((c) => cityNames[c] || c).join(" und ")) : "");
+    const parts = Object.values(data.providers).map((p) => `${p.name}: ${num(p.count)} Studios (${date(p.scraped_at)}${only(p)})`);
     const s = data.stats || {};
-    $("#sources").textContent = "Sources: " + parts.join(" · ") +
-      (s.multi_provider_venues ? ` · ${s.multi_provider_venues.toLocaleString()} studios matched across providers` : "");
+    $("#sources").textContent = "Quellen: " + parts.join(" · ") +
+      (s.multi_provider_venues ? ` · ${num(s.multi_provider_venues)} Studios bei mehreren Anbietern` : "");
   }
 
   // ---- filtering + results ------------------------------------------------------
   function filtered() {
     const active = state.people.filter((p) => p.passes.some((id) => passInfo(id)));
-    const words = state.q.toLowerCase().split(/\s+/).filter(Boolean);
+    // Exactly a city name ("Hof", "Halle (Saale)"): that city only, not every "Bahnhofstraße".
+    const inCity = cityByName.get(state.q.toLowerCase());
+    const words = inCity ? [] : state.q.toLowerCase().split(/\s+/).filter(Boolean);
     const res = [];
     for (const v of data.venues) {
+      if (inCity && !inCity.has(v.c)) continue;
       if (words.length) {
         const hay = (v.n + " " + (v.a || "") + " " + (cityNames[v.c] || "") + " " + Object.values(v.p).map((e) => e.n || "").join(" ")).toLowerCase();
         if (!words.every((w) => hay.includes(w))) continue;
@@ -161,24 +171,24 @@
       const plusOnly = prov === "wellpass" && e.m === 2;
       let text = SHORT[prov] || p.name;
       if (prov === "usc" || prov === "wellhub") text += " " + p.plans[low].name + (low < p.plans.length - 1 ? "+" : "");
-      if (prov === "wellpass") text += plusOnly ? " Plus1 only" : (e.m & 2 ? " + Plus1" : "");
+      if (prov === "wellpass") text += plusOnly ? " nur Plus1" : (e.m & 2 ? " + Plus1" : "");
       const url = safeUrl(e.u);
-      const b = el(url ? "a" : "span", { class: "badge", text, title: (e.n ? "Listed as: " + e.n : p.name) + (url ? " (opens " + p.name + ")" : "") });
+      const b = el(url ? "a" : "span", { class: "badge", text, title: (e.n ? "Eingetragen als: " + e.n : p.name) + (url ? " (öffnet " + p.name + ")" : "") });
       if (url) { b.setAttribute("href", url); b.setAttribute("target", "_blank"); b.setAttribute("rel", "noopener"); }
       badges.append(b);
     }
     li.append(badges);
     li.addEventListener("click", (ev) => {
       if (ev.target.closest("a")) return;
-      const m = markers.get(v);
-      if (!m || !map) return;
+      if (!map || ev.target.closest(".leaflet-popup")) return;
+      const at = [v.lat, v.lng], zoom = Math.max(map.getZoom(), 15);
       if (!desktop.matches) {
         setView("map");
         $(".results").scrollIntoView({ block: "start" });
         map.invalidateSize();
-        map.setView(m.getLatLng(), Math.max(map.getZoom(), 15), { animate: false });
-      } else map.flyTo(m.getLatLng(), Math.max(map.getZoom(), 15), { duration: 0.6 });
-      m.openPopup();
+        map.setView(at, zoom, { animate: false });
+      } else map.flyTo(at, zoom, { duration: 0.6 });
+      openPopup({ v, access, people });
     });
     return li;
   }
@@ -187,25 +197,30 @@
     if (resetPaging) shown = PAGE;
     const { res, active } = filtered();
     let head;
-    if (!active.length) head = "studios in 15 cities. Add a membership to filter.";
-    else if (active.length === 1) head = `studios for ${active[0].name}`;
-    else head = `studios where ${active.map((p) => p.name).join(" & ")} can all train`;
-    $("#count-num").textContent = res.length.toLocaleString();
+    if (!active.length) head = "Studios in ganz Deutschland";
+    else if (active.length === 1) head = `Studios für ${active[0].name === "Du" ? "dich" : active[0].name}`;
+    else head = `gemeinsame Studios: ${active.map((p) => p.name).join(" & ")}`;
+    $("#count-num").textContent = num(res.length);
     $("#count").textContent = head;
 
     const list = $("#list");
     list.textContent = "";
-    if (!res.length) list.append(el("li", { class: "empty", text: "No studio fits everyone. Try a higher plan, add a second membership, or clear the search." }));
+    if (!res.length) list.append(el("li", { class: "empty", text: "Kein Studio passt für alle. Probiere einen höheren Tarif oder lösche die Suche." }));
     res.slice(0, shown).forEach((r) => list.append(venueItem(r)));
     $("#more").hidden = res.length <= shown;
-    $("#more").textContent = `Show more (${(res.length - shown).toLocaleString()} left)`;
+    $("#more").textContent = `Mehr anzeigen (noch ${num(res.length - shown)})`;
     renderMap(res);
   }
 
   function renderMap(res) {
     if (typeof L === "undefined") return;
     if (!map) {
-      map = L.map("map", { preferCanvas: true });
+      map = L.map("map", {
+        preferCanvas: true, maxBounds: L.latLngBounds(GERMANY).pad(0.05), maxBoundsViscosity: 1, zoomSnap: 0.25,
+      });
+      limitZoom();
+      map.fitBounds(GERMANY);
+      map.on("moveend", drawMarkers);
       L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
         maxZoom: 19,
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
@@ -213,38 +228,72 @@
       layer = L.layerGroup().addTo(map);
       const legend = L.control({ position: "bottomleft" });
       legend.onAdd = () => el("div", { class: "legend" },
-        el("span", { class: "dot volt" }), "On several platforms", el("span", { class: "dot ink" }), "On one platform");
+        el("span", { class: "dot volt" }), "Bei mehreren Anbietern", el("span", { class: "dot ink" }), "Bei einem Anbieter");
       legend.addTo(map);
       // Keep the tiles filling the box when the layout changes size.
-      if (window.ResizeObserver) new ResizeObserver(() => map.invalidateSize()).observe(document.getElementById("map"));
+      if (window.ResizeObserver) new ResizeObserver(() => { map.invalidateSize(); limitZoom(); }).observe(document.getElementById("map"));
     }
-    layer.clearLayers();
-    markers.clear();
-    const pts = [];
-    for (const r of res) {
-      const provs = Object.keys(r.v.p);
-      const m = L.circleMarker([r.v.lat, r.v.lng], {
-        radius: res.length > 1500 ? 4 : 7, weight: res.length > 1500 ? 1 : 2, color: provs.length > 1 ? "#111" : "#fff", fillOpacity: 1,
-        fillColor: provs.length > 1 ? "#d7ff00" : "#111",
-      });
-      m.bindPopup(() => venueItem(r));
-      if (canHover) m.bindTooltip(r.v.n);
-      markers.set(r.v, m);
-      layer.addLayer(m);
-      pts.push([r.v.lat, r.v.lng]);
-    }
+    results = res;
     // Zoom to the matches whenever the result set changes (not on every name edit).
-    const sig = pts.length + ":" + (res[0] ? res[0].v.n : "");
-    if (pts.length && sig !== lastFit) {
+    const sig = res.length + ":" + (res[0] ? res[0].v.n : "");
+    const same = sig === lastFit;
+    lastFit = sig;
+    if (!same) {
+      map.closePopup();
+      map.invalidateSize();
+      const pts = res.map((r) => [r.v.lat, r.v.lng]);
       // Mostly one city (a city page or a search for it): zoom to that city, ignore outliers.
       const byCity = {};
       res.forEach((r) => { byCity[r.v.c] = (byCity[r.v.c] || 0) + 1; });
-      const [top, n] = Object.entries(byCity).sort((a, b) => b[1] - a[1])[0];
-      const fit = n >= 0.8 * res.length ? res.filter((r) => r.v.c === top).map((r) => [r.v.lat, r.v.lng]) : pts;
-      map.fitBounds(fit, { padding: [24, 24], maxZoom: 15 });
+      const [top, n] = Object.entries(byCity).sort((a, b) => b[1] - a[1])[0] || [null, 0];
+      const fit = top && n >= 0.8 * res.length ? res.filter((r) => r.v.c === top).map((r) => [r.v.lat, r.v.lng]) : pts;
+      const b = fit.length ? L.latLngBounds(fit) : null;
+      // Results all over the country (or none): the whole of Germany.
+      if (!b || b.getNorth() - b.getSouth() > 6) map.fitBounds(GERMANY, { animate: false });
+      else map.fitBounds(b, { padding: [24, 24], maxZoom: 15, animate: false });
     }
-    else if (!pts.length && !lastFit) map.setView([51.2, 10.4], 6);
-    lastFit = sig;
+    drawMarkers();
+  }
+
+  // Zooming out ends where all of Germany is visible, whatever the size of the map.
+  function limitZoom() {
+    if (!map.getSize().x || !map.getSize().y) return; // hidden behind the list
+    map.options.minZoom = 0; // getBoundsZoom() never goes below it
+    map.setMinZoom(map.getBoundsZoom(GERMANY));
+  }
+
+  // Popups are not tied to a marker: drawMarkers() replaces the markers on every move.
+  function openPopup(r) {
+    L.popup({ offset: [0, -4] }).setLatLng([r.v.lat, r.v.lng]).setContent(venueItem(r)).openOn(map);
+  }
+
+  // Only the visible part, and one dot where several would cover each other.
+  // Tens of thousands of markers would make phones stutter.
+  function drawMarkers() {
+    layer.clearLayers();
+    const zoom = map.getZoom(), view = map.getBounds().pad(0.1), cells = new Map();
+    const cell = zoom >= 14 ? 1 : 5; // px
+    for (const r of results) {
+      if (!view.contains([r.v.lat, r.v.lng])) continue;
+      const p = map.project([r.v.lat, r.v.lng], zoom);
+      const key = Math.round(p.x / cell) + ":" + Math.round(p.y / cell);
+      const c = cells.get(key);
+      const multi = Object.keys(r.v.p).length > 1;
+      if (!c) cells.set(key, { r, n: 1, multi });
+      else { c.n++; if (multi && !c.multi) { c.r = r; c.multi = true; } }
+    }
+    const small = cells.size > 1200;
+    // Studios on several platforms last, so they are on top.
+    for (const { r, n, multi } of [...cells.values()].sort((a, b) => a.multi - b.multi)) {
+      const m = L.circleMarker([r.v.lat, r.v.lng], {
+        radius: small ? 4 : 7, weight: small ? 1 : 2, color: multi ? "#111" : "#fff", fillOpacity: 1,
+        fillColor: multi ? "#d7ff00" : "#111",
+      });
+      const zoomIn = n > 1 && zoom < 14;
+      m.on("click", () => (zoomIn ? map.setView(m.getLatLng(), Math.min(zoom + 3, 15)) : openPopup(r)));
+      if (canHover) m.bindTooltip(zoomIn ? `${n} Studios` : r.v.n);
+      layer.addLayer(m);
+    }
   }
 
   function update(resetPaging = true) {
@@ -267,24 +316,30 @@
   // ---- boot ----------------------------------------------------------------------
   $("#more").addEventListener("click", () => { shown += PAGE; renderResults(false); });
   $("#add-person").addEventListener("click", () => {
-    state.people.push({ name: "Friend " + state.people.length, passes: [] });
+    state.people.push({ name: "Person " + (state.people.length + 1), passes: [] });
     renderPeople(); update();
     const names = document.querySelectorAll(".pname");
     names[names.length - 1].select();
   });
   $("#share").addEventListener("click", async () => {
     writeHash();
-    try { await navigator.clipboard.writeText(location.href); $("#share-msg").textContent = "Link copied."; }
-    catch (e) { $("#share-msg").textContent = "Copy the address bar to share."; }
+    try { await navigator.clipboard.writeText(location.href); $("#share-msg").textContent = "Link kopiert."; }
+    catch (e) { $("#share-msg").textContent = "Kopiere die Adresse aus der Adresszeile."; }
   });
 
   readHash();
   fetch("/gympass/studios.json").then((r) => {
-    if (!r.ok) throw new Error(r.status === 503 ? "The studio data is being generated. Try again in an hour." : "Could not load studio data.");
+    if (!r.ok) throw new Error(r.status === 503 ? "Die Studiodaten werden gerade erstellt. Versuch es in einer Stunde nochmal." : "Die Studiodaten konnten nicht geladen werden.");
     return r.json();
   }).then((d) => {
     data = d;
     cityNames = Object.fromEntries(d.cities.map((c) => [c.id, c.name]));
+    for (const c of d.cities) {
+      for (const n of new Set([c.name, c.name.replace(/ \(.*\)$/, "")])) {
+        const k = n.toLowerCase();
+        cityByName.set(k, (cityByName.get(k) || new Set()).add(c.id));
+      }
+    }
     state.people.forEach((p) => { p.passes = p.passes.filter((id) => passInfo(id)); });
     renderPeople();
     renderFilters();

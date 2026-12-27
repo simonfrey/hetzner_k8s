@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="de">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -8,6 +8,7 @@
 <meta name="description" content="{{DESCRIPTION}}">
 <link rel="canonical" href="{{CANONICAL}}">
 <meta property="og:type" content="website">
+<meta property="og:locale" content="de_DE">
 <meta property="og:title" content="{{TITLE}}">
 <meta property="og:description" content="{{DESCRIPTION}}">
 <meta property="og:url" content="{{CANONICAL}}">
@@ -21,35 +22,35 @@
 <body data-preset="{{PRESET}}" data-q="{{QUERY}}">
 
 <main>
-  <section class="controls" id="start" aria-label="Who is training">
+  <section class="controls" id="start" aria-label="Wer trainiert mit">
     <div class="controls-head">
-      <a class="brand" href="/gympass/">Gym pass overlap</a>
+      <a class="brand" href="/gympass/">Gemeinsam trainieren</a>
       <div class="intro"><h1>{{HEADING}}</h1> <span>{{INTRO}}</span></div>
-      <div class="share-box"><span id="share-msg" role="status"></span><button type="button" id="share" class="pill outline">Copy link to comparison</button></div>
+      <div class="share-box"><span id="share-msg" role="status"></span><button type="button" id="share" class="pill outline">Link kopieren</button></div>
     </div>
     <div class="people-row">
       <div id="people"></div>
-      <button type="button" id="add-person" class="add-card">+ Add a friend</button>
+      <button type="button" id="add-person" class="add-card">+ Person hinzufügen</button>
     </div>
   </section>
 
   <section class="results" data-view="map">
     <div class="summary">
       <p class="count-num" id="count-num" aria-live="polite">–</p>
-      <h2 id="count" aria-live="polite">Loading studio data…</h2>
-      <div class="view-toggle" role="group" aria-label="Show results as">
-        <button type="button" data-view="map" aria-pressed="true">Map</button>
-        <button type="button" data-view="list" aria-pressed="false">List</button>
+      <h2 id="count" aria-live="polite">Studiodaten werden geladen…</h2>
+      <div class="view-toggle" role="group" aria-label="Ergebnisse anzeigen als">
+        <button type="button" data-view="map" aria-pressed="true">Karte</button>
+        <button type="button" data-view="list" aria-pressed="false">Liste</button>
       </div>
     </div>
     <div class="panes">
-      <div id="map" aria-label="Map of matching studios (OpenStreetMap)"></div>
+      <div id="map" aria-label="Karte der passenden Studios (OpenStreetMap)"></div>
       <div class="list-col">
         <div class="search">
-          <input id="q" type="search" placeholder="Search studio, street or city" autocomplete="off" aria-label="Search studios">
+          <input id="q" type="search" placeholder="Studio, Straße oder Stadt suchen" autocomplete="off" aria-label="Studios suchen">
         </div>
         <ol id="list"></ol>
-        <button type="button" id="more" class="pill dark wide" hidden>Show more</button>
+        <button type="button" id="more" class="pill dark wide" hidden>Mehr anzeigen</button>
       </div>
     </div>
   </section>
@@ -59,7 +60,7 @@
 <footer>
   {{FOOTER_LINKS}}
   <p id="sources"></p>
-  <p>Data comes from the providers' public studio finders and is updated monthly. Studios are matched across providers automatically, partly by an LLM, so check the provider's own app before you go. Not affiliated with any provider. Wellpass, Wellhub and Epassi are only available through employers; the plan your employer booked decides which studios you get.</p>
+  <p>Die Daten stammen aus den öffentlichen Studiosuchen der Anbieter. Urban Sports Club, Wellpass und Epassi werden monatlich aktualisiert, ClassPass und Wellhub in größeren Abständen. Die Studios der Anbieter werden automatisch einander zugeordnet, teils mit einem Sprachmodell. Schau deshalb vor dem Besuch in der App deines Anbieters nach. Diese Seite gehört zu keinem der Anbieter. Wellpass, Wellhub und Epassi gibt es nur über den Arbeitgeber; der gebuchte Tarif entscheidet, welche Studios du nutzen kannst. Ortsdaten: <a href="https://www.geonames.org/">GeoNames</a> (CC BY 4.0).</p>
   <p><a href="/">simon-frey.com</a></p>
 </footer>
 
@@ -67,7 +68,7 @@
   <div class="person">
     <div class="person-head">
       <input class="pname" aria-label="Name" maxlength="30">
-      <button type="button" class="remove-person icon-btn" aria-label="Remove person">×</button>
+      <button type="button" class="remove-person icon-btn" aria-label="Person entfernen">×</button>
     </div>
     <div class="pass"></div>
   </div>

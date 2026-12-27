@@ -7,8 +7,8 @@ import logging
 import time
 
 from ..categories import categorize
-from ..config import CITIES, PROVIDERS
-from ..util import bbox, city_of, http
+from ..config import GERMANY, PROVIDERS
+from ..util import city_of, http
 
 log = logging.getLogger("gympass.epassi")
 URL = "https://api.epassi.com/fitness-discovery-service/api/v1/studios"
@@ -39,15 +39,12 @@ def _box(south, north, west, east, out, depth=0):
 
 def fetch():
     raw = {}
-    for city in CITIES:
-        south, north, west, east = bbox(city)
-        before = len(raw)
-        _box(south, north, west, east, raw)
-        log.info("epassi %s: %d studios", city["id"], len(raw) - before)
+    _box(*GERMANY, raw)
+    log.info("epassi: %d studios in the box around Germany", len(raw))
     venues = []
     for s in raw.values():
         cid = city_of(s.get("latitude"), s.get("longitude"))
-        if not cid or s.get("status", "PUBLISHED") != "PUBLISHED":
+        if s.get("country") != "DE" or not cid or s.get("status", "PUBLISHED") != "PUBLISHED":
             continue
         addr = ", ".join(x for x in (s.get("street"), " ".join(y for y in (s.get("postalCode"), s.get("city")) if y)) if x)
         tags = [t.get("l1Slug", "") for t in s.get("taxonomyTags") or []]

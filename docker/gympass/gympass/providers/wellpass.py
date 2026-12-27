@@ -9,12 +9,22 @@ log = logging.getLogger("gympass.wellpass")
 URL = "https://gymfinder.int.api.egym.com/v1/gym/overview?searchFilter=wellpass&limit=50000"
 
 
+# Federal states as the API names them. Entries without a state count by time zone.
+STATES = {"BB", "BE", "BW", "BY", "HB", "HE", "HH", "MV", "NDS", "NRW", "RP", "SA", "SH", "SL", "SN", "TH"}
+
+
+def in_germany(g):
+    return g["sp"] in STATES if g.get("sp") else g.get("tz") in (None, "Europe/Berlin")
+
+
 def fetch():
     data = http(URL, headers={"Origin": "https://locations.egym.com", "Referer": "https://locations.egym.com/"}, timeout=180)
     gyms = data["gyms"]
     log.info("wellpass: %d gyms in total", len(gyms))
     venues = []
     for g in gyms:
+        if not in_germany(g):
+            continue
         cid = city_of(g.get("lat"), g.get("lng"))
         if not cid:
             continue

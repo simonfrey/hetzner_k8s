@@ -1,8 +1,8 @@
 # gympass: studio overlap finder
 
-https://simon-frey.com/gympass: pick your fitness memberships and your friends' memberships, then see the studios where all of you can train.
+https://simon-frey.com/gympass: pick your fitness memberships and your friends' memberships, then see the studios where all of you can train. The page is in German and covers all of Germany.
 
-One container serves the page and refreshes the data itself: when `/data/studios.json` is older than `GYMPASS_REFRESH_HOURS` (720 h, i.e. monthly), a background thread scrapes, matches and writes a new file. A fresh volume (setup from 0) triggers a scrape on first start; the page answers 503 for `studios.json` until the first run has finished (about 10 minutes).
+One container serves the page and refreshes the data itself: when `/data/studios.json` is older than `GYMPASS_REFRESH_HOURS` (720 h, i.e. monthly), a background thread scrapes, matches and writes a new file. A changed `SCOPE` in `config.py` triggers it too (the old data stays online meanwhile). A fresh volume (setup from 0) triggers a scrape on first start; the page answers 503 for `studios.json` until the first run has finished (about 30 minutes).
 
 ## Sources
 
@@ -10,12 +10,12 @@ All of these are the JSON APIs behind the providers' public studio finders. No h
 
 | Provider | Endpoint | Notes |
 |---|---|---|
-| Urban Sports Club | `urbansportsclub.com/de/studios-map?plan_type=1,2,3,6` | The city comes from the PHP session: load `/de/venues?city_id=…` with the same cookie jar first. Plans Essential < Classic < Premium < Max. |
-| EGYM Wellpass | `gymfinder.int.api.egym.com/v1/gym/overview?searchFilter=wellpass` | All of Germany and Austria in one response. `mt` holds `UNLIMITED` (normal membership) and `PLUS_1`. |
+| Urban Sports Club | `urbansportsclub.com/de/studios-map?plan_type=1,2,3,6` | The city comes from the PHP session: load `/de/venues?city_id=…` with the same cookie jar first. One query returns everything within 25 km, so about 530 of the 1,970 German cities on its list are enough to reach all of them. Plans Essential < Classic < Premium < Max. |
+| EGYM Wellpass | `gymfinder.int.api.egym.com/v1/gym/overview?searchFilter=wellpass` | All of Germany and Austria in one response, Austria is filtered out. `mt` holds `UNLIMITED` (normal membership) and `PLUS_1`. |
 | Epassi (Hansefit) | `POST api.epassi.com/fitness-discovery-service/api/v1/studios` | Bounding box, 100 per page, at most 10,000 per query (bigger boxes get split). One plan. |
-| Wellhub | `mep-partner-bff.wellhub.com/v4/search` | Query AES-encrypted with the passphrase from the site's public JS. The 200 nearest per point, so it runs as a quadtree per city. **Returns 403 to this scraper's User-Agent** (see DECISIONS.md); the run continues without Wellhub. |
+| ClassPass, Wellhub | `snapshots/*.json` | Collected by hand in a browser, because both refuse scripted requests. ClassPass: all of Germany. Wellhub: only Berlin and Hamburg so far (`cities` in the snapshot; the page says so). |
 
-Cities and plans are in `gympass/config.py`.
+Plans are in `gympass/config.py`. `gympass/cities.json` has one place per German municipality (GeoNames, CC BY 4.0; rebuild with `tools/build_cities.py`); every studio is put into one of them.
 
 ## Matching
 

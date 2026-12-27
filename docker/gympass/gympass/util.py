@@ -3,6 +3,7 @@ import json
 import logging
 import math
 import os
+import re
 import time
 import urllib.error
 import urllib.request
@@ -47,20 +48,29 @@ def haversine_km(lat1, lng1, lat2, lng2):
     return 2 * r * math.asin(math.sqrt(a))
 
 
+def slug(s):
+    s = s.lower().replace("+", " plus").replace("ü", "ue").replace("ö", "oe").replace("ä", "ae").replace("ß", "ss")
+    return re.sub(r"[^a-z0-9]+", "-", s).strip("-")
+
+
+_CELL = 0.25  # degrees; neighbouring cells reach at least 16 km
+_grid = {}
+for _c in CITIES:
+    # Rough radius of the built-up area: Berlin 14 km, Bonn 6 km, a town of 5,000 1 km.
+    _grid.setdefault((math.floor(_c["lat"] / _CELL), math.floor(_c["lng"] / _CELL)), []).append(
+        (_c, 0.035 * _c["pop"] ** 0.4))
+
+
 def city_of(lat, lng):
-    """Id of the first configured city whose circle contains the point, else None."""
+    """Id of the German city or town a point belongs to: the smallest distance to
+    the edge of its (circular) built-up area. None if no place is near."""
     if lat is None or lng is None:
         return None
-    for c in CITIES:
-        if haversine_km(lat, lng, c["lat"], c["lng"]) <= c["radius_km"]:
-            return c["id"]
-    return None
-
-
-def bbox(city):
-    dlat = city["radius_km"] / 111.0
-    dlng = city["radius_km"] / (111.0 * math.cos(math.radians(city["lat"])))
-    return city["lat"] - dlat, city["lat"] + dlat, city["lng"] - dlng, city["lng"] + dlng
+    gy, gx = math.floor(lat / _CELL), math.floor(lng / _CELL)
+    best = min(((haversine_km(lat, lng, c["lat"], c["lng"]) - r, c["id"])
+                for dy in (-1, 0, 1) for dx in (-1, 0, 1) for c, r in _grid.get((gy + dy, gx + dx), ())),
+               default=None)
+    return best[1] if best and best[0] <= 20 else None
 
 
 def write_json(path, obj, *, gz=False):

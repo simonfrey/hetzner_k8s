@@ -1,6 +1,6 @@
 # Gym pass overlap finder, https://simon-frey.com/gympass (docker/gympass).
 # One pod serves the page and refreshes the studio data monthly in a background
-# thread (scrape USC, Wellpass, Wellhub, Epassi -> match -> studios.json on the PVC).
+# thread (scrape USC, Wellpass, Epassi -> match -> studios.json on the PVC).
 apiVersion: apps/v1
 kind: Deployment
 metadata:

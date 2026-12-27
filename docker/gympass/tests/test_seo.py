@@ -34,8 +34,8 @@ class SeoTest(unittest.TestCase):
     def test_city_page_escapes_and_presets(self):
         status, html = self.site.render("urban-sports-club-classic-vs-egym-wellpass/berlin/")
         self.assertEqual(status, 200)
-        self.assertIn("Yes: 1 studio in Berlin accepts both", html)
-        self.assertIn('data-preset="You:usc.classic;Friend:wellpass.wellpass"', html)
+        self.assertIn("Ja: 1 Studio akzeptiert in Berlin sowohl", html)
+        self.assertIn('data-preset="Du:usc.classic;Person 2:wellpass.wellpass"', html)
         self.assertIn("/gympass/urban-sports-club-classic-vs-egym-wellpass/berlin/", html)
         self.assertNotIn("{{", html)
 

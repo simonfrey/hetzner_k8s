@@ -30,7 +30,7 @@ _GENERIC = {
     "bad", "schwimmbad", "hallenbad", "freibad", "sauna", "pilates", "boxing", "dance", "tanz",
     "crossfit", "box", "academy", "akademie", "training", "health", "spa", "physio", "therapie",
 }
-_CITY_TOKENS = set()
+_CITY_TOKENS = {}  # city id -> tokens of its name
 
 
 def _fold(s):
@@ -40,13 +40,13 @@ def _fold(s):
 
 
 for _c in CITIES:
-    _CITY_TOKENS.update(re.findall(r"[a-z0-9]+", _fold(_c["name"])))
-    _CITY_TOKENS.add(_c["id"])
+    _CITY_TOKENS[_c["id"]] = set(re.findall(r"[a-z0-9]+", _fold(_c["name"]))) | {_c["id"]}
 
 
-def tokens(name):
+def tokens(name, city=()):
+    """Words of a studio name without filler words and the given city tokens."""
     toks = re.findall(r"[a-z0-9]+", _fold(name))
-    keep = [t for t in toks if t not in _STOP and t not in _CITY_TOKENS]
+    keep = [t for t in toks if t not in _STOP and t not in city]
     return keep or toks
 
 
@@ -58,8 +58,10 @@ def _tok_eq(a, b):
     return min(len(a), len(b)) >= 5 and difflib.SequenceMatcher(None, a, b).ratio() >= 0.85
 
 
-def similarity(a, b):
-    ta, tb = tokens(a), tokens(b)
+def similarity(a, b, cities=()):
+    """cities: ids of the cities the two studios are in; their names don't count as similarity."""
+    city = set().union(*(_CITY_TOKENS.get(c, ()) for c in cities))
+    ta, tb = tokens(a, city), tokens(b, city)
     if not ta or not tb:
         return 0.0
     seq = difflib.SequenceMatcher(None, " ".join(sorted(ta)), " ".join(sorted(tb))).ratio()
@@ -117,7 +119,7 @@ def merge(listings, llm_cache):
                     d = haversine_km(a["lat"], a["lng"], b["lat"], b["lng"]) * 1000
                     if d > MAX_DIST_M:
                         continue
-                    sim = similarity(a["name"], b["name"])
+                    sim = similarity(a["name"], b["name"], (a["city"], b["city"]))
                     verdict = classify(sim, d)
                     if verdict == "yes":
                         edges.append((2 + sim - d / 10000, i, j))

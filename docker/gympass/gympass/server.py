@@ -15,6 +15,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import llm, pipeline, seo
+from .config import SCOPE
 from .providers import snapshot
 from .util import read_json
 
@@ -75,7 +76,7 @@ class Handler(BaseHTTPRequestHandler):
             with open(real, "rb") as f:
                 body = f.read()
         except FileNotFoundError:
-            return self._error(404, "not found")
+            return self._error(404, "Seite nicht gefunden")
         self.send_response(200)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
@@ -106,20 +107,20 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             return
         if not path.startswith(PREFIX + "/"):
-            return self._error(404, "not found")
+            return self._error(404, "Seite nicht gefunden")
         rel = path[len(PREFIX) + 1:]
         if rel == "healthz":
             return self._error(200, "ok")
         if rel == "studios.json":
             p = os.path.join(self.data_dir, "studios.json")
             if not os.path.exists(p):
-                return self._error(503, "data is being generated, try again in an hour")
+                return self._error(503, "Die Studiodaten werden gerade erstellt. Bitte in einer Stunde nochmal versuchen.")
             return self._send(p, "application/json", "public, max-age=3600", gz_path=p + ".gz")
         if rel == "sitemap.xml" or rel == "" or "." not in rel.rsplit("/", 1)[-1]:
             return self._page(rel)
         full = os.path.realpath(os.path.join(self.web_dir, rel))
         if not full.startswith(os.path.realpath(self.web_dir) + os.sep) or not os.path.isfile(full):
-            return self._error(404, "not found")
+            return self._error(404, "Seite nicht gefunden")
         ctype = mimetypes.guess_type(full)[0] or "application/octet-stream"
         if ctype.startswith("text/") or ctype in ("application/javascript",):
             ctype += "; charset=utf-8"
@@ -130,13 +131,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def _page(self, rel):
         if rel != "sitemap.xml" and not re.fullmatch(r"[a-z0-9-]+(/[a-z0-9-]+)*/?|", rel):
-            return self._error(404, "not found")
+            return self._error(404, "Seite nicht gefunden")
         site = self.site()
         if site is None and rel == "":
             # First start, no data yet: the overview still renders, the app shows the 503 of studios.json.
             site = seo.Site({"providers": {}, "cities": [], "categories": {}, "venues": []}, self.template())
         if site is None:
-            return self._error(503, "data is being generated, try again in an hour")
+            return self._error(503, "Die Studiodaten werden gerade erstellt. Bitte in einer Stunde nochmal versuchen.")
         if rel == "sitemap.xml":
             return self._html(200, site.sitemap(), "application/xml; charset=utf-8")
         if rel and not rel.endswith("/"):
@@ -146,7 +147,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         page = site.render(rel)
         if page is None:
-            return self._error(404, "not found")
+            return self._error(404, "Seite nicht gefunden")
         self._html(*page)
 
 
@@ -176,7 +177,9 @@ def refresher(data_dir, interval_s):
     while True:
         p = os.path.join(data_dir, "studios.json")
         age = time.time() - os.path.getmtime(p) if os.path.exists(p) else None
-        if age is None or age > interval_s:
+        # Data from before a change of the scraped area: rescrape now, serve the old data meanwhile.
+        outdated = age is not None and (read_json(p) or {}).get("scope") != SCOPE
+        if age is None or age > interval_s or outdated:
             log.info("refreshing data (age: %s)", "none" if age is None else f"{age / 3600:.1f}h")
             try:
                 pipeline.run(data_dir)

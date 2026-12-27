@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 from . import match, providers
 from .categories import CATEGORIES
-from .config import CITIES, PROVIDERS
+from .config import CITIES, PROVIDERS, SCOPE
 from .util import read_json, write_json
 
 log = logging.getLogger("gympass.pipeline")
@@ -76,7 +76,9 @@ def build(data_dir):
         venues.append(out)
     venues.sort(key=lambda v: (v["c"], v["n"].lower()))
 
+    used = {v["c"] for v in venues}
     doc = {
+        "scope": SCOPE,
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "providers": {
             k: {
@@ -90,7 +92,7 @@ def build(data_dir):
             }
             for k in providers.ALL if raws.get(k)
         },
-        "cities": [{"id": c["id"], "name": c["name"], "lat": c["lat"], "lng": c["lng"]} for c in CITIES],
+        "cities": [{"id": c["id"], "name": c["name"], "lat": c["lat"], "lng": c["lng"]} for c in CITIES if c["id"] in used],
         "categories": CATEGORIES,
         "stats": stats,
         "venues": venues,
@@ -102,4 +104,10 @@ def build(data_dir):
 
 def run(data_dir, only=None):
     scrape(data_dir, only)
-    return build(data_dir)
+    doc = build(data_dir)
+    # The LLM answers a limited number of new pairs per build; repeat until all are done.
+    for _ in range(10):
+        if not doc["stats"]["llm_asked"] or not doc["stats"]["llm_pending"]:
+            break
+        doc = build(data_dir)
+    return doc

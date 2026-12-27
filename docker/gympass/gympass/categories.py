@@ -2,18 +2,18 @@
 import re
 
 CATEGORIES = {
-    "gym": "Gym",
+    "gym": "Fitnessstudio",
     "yoga": "Yoga & Pilates",
-    "swim": "Swimming",
-    "climb": "Climbing",
-    "martial": "Martial arts & boxing",
-    "dance": "Dance",
+    "swim": "Schwimmen",
+    "climb": "Klettern & Bouldern",
+    "martial": "Kampfsport & Boxen",
+    "dance": "Tanzen",
     "wellness": "Wellness & sauna",
-    "racket": "Racket sports",
+    "racket": "Tennis, Squash & Co.",
     "cycling": "Cycling",
-    "outdoor": "Outdoor & running",
+    "outdoor": "Outdoor & Laufen",
     "ems": "EMS",
-    "health": "Physio & health",
+    "health": "Physio & Gesundheit",
 }
 
 _RULES = [

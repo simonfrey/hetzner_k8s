@@ -174,12 +174,14 @@ def refresher(data_dir, interval_s):
             pipeline.build(data_dir)
         except Exception:  # noqa: BLE001
             log.exception("re-matching failed")
+    scope_tried = False  # once per start, so a provider that keeps failing doesn't cause an hourly rescrape
     while True:
         p = os.path.join(data_dir, "studios.json")
         age = time.time() - os.path.getmtime(p) if os.path.exists(p) else None
         # Data from before a change of the scraped area: rescrape now, serve the old data meanwhile.
-        outdated = age is not None and (read_json(p) or {}).get("scope") != SCOPE
+        outdated = age is not None and not scope_tried and (read_json(p) or {}).get("scope") != SCOPE
         if age is None or age > interval_s or outdated:
+            scope_tried = True
             log.info("refreshing data (age: %s)", "none" if age is None else f"{age / 3600:.1f}h")
             try:
                 pipeline.run(data_dir)

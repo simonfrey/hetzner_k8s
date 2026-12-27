@@ -29,6 +29,7 @@ def scrape(data_dir, only=None):
             continue
         # Snapshot providers bring the date the data was collected.
         res.setdefault("scraped_at", datetime.now(timezone.utc).isoformat(timespec="seconds"))
+        res["scope"] = SCOPE
         write_json(os.path.join(data_dir, "raw", f"{key}.json"), res)
         log.info("scraped %s: %d venues in %.0fs", key, len(res["venues"]), time.time() - t0)
 
@@ -78,7 +79,9 @@ def build(data_dir):
 
     used = {v["c"] for v in venues}
     doc = {
-        "scope": SCOPE,
+        # Only current when every provider was fetched with it: a rebuild with one
+        # new snapshot must not pass old data of the others off as current.
+        "scope": SCOPE if all(r.get("scope") == SCOPE for r in raws.values() if r) else None,
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "providers": {
             k: {

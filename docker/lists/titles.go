@@ -148,9 +148,9 @@ func pageTitle(ctx context.Context, c *http.Client, address string) (string, err
 	}
 	host := strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
 	// YouTube shows a consent page instead of the video, but has an API for titles.
-	video := host == "youtu.be" || (strings.TrimPrefix(host, "m.") == "youtube.com" && (u.Path == "/watch" || u.Path == "/playlist" || strings.HasPrefix(u.Path, "/shorts/")))
+	video := isVideo(u)
 	if video {
-		address = "https://www.youtube.com/oembed?format=json&url=" + url.QueryEscape(address)
+		address = oembed(address)
 	}
 	r, err := http.NewRequestWithContext(ctx, "GET", address, nil)
 	if err != nil {
@@ -261,16 +261,11 @@ func (a *App) postTitles(q *req) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	cond, args := "", []any{l.ID}
-	if v := q.p.str("task_ids"); v != nil {
-		ids, err := parseIDs(*v)
-		if err != nil || len(ids) == 0 {
-			return nil, badRequest("task_ids must be item ids")
-		}
-		in := joinIDs(ids)
-		cond = ` AND id IN (WITH RECURSIVE sub(id) AS (SELECT id FROM tasks WHERE id IN (` + in + `) UNION SELECT t.id FROM tasks t JOIN sub ON t.parent_id=sub.id) SELECT id FROM sub)`
+	cond, err := below(q)
+	if err != nil {
+		return nil, err
 	}
-	rows, err := a.st.db.Query(`SELECT id,content FROM tasks WHERE list_id=? AND deleted_at=0 AND status=0 AND content LIKE 'http%'`+cond+` ORDER BY parent_id,ord`, args...)
+	rows, err := a.st.db.Query(`SELECT id,content FROM tasks WHERE list_id=? AND deleted_at=0 AND status=0 AND content LIKE 'http%'`+cond+` ORDER BY parent_id,ord`, l.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -287,4 +282,37 @@ func (a *App) postTitles(q *req) (any, error) {
 		}
 	}
 	return map[string]int{"queued": n}, rows.Err()
+}
+
+// below limits a query on tasks to the items in task_ids and those below them.
+func below(q *req) (string, error) {
+	v := q.p.str("task_ids")
+	if v == nil {
+		return "", nil
+	}
+	ids, err := parseIDs(*v)
+	if err != nil || len(ids) == 0 {
+		return "", badRequest("task_ids must be item ids")
+	}
+	return ` AND id IN (WITH RECURSIVE sub(id) AS (SELECT id FROM tasks WHERE id IN (` + joinIDs(ids) + `) UNION SELECT t.id FROM tasks t JOIN sub ON t.parent_id=sub.id) SELECT id FROM sub)`, nil
+}
+
+func isVideo(u *url.URL) bool {
+	host := siteOf(u)
+	return host == "youtu.be" || (strings.TrimPrefix(host, "m.") == "youtube.com" && (u.Path == "/watch" || u.Path == "/playlist" || strings.HasPrefix(u.Path, "/shorts/")))
+}
+
+func oembed(address string) string {
+	return "https://www.youtube.com/oembed?format=json&url=" + url.QueryEscape(address)
+}
+
+func videoPage(r io.Reader) (*page, error) {
+	var v struct {
+		Title     string
+		Thumbnail string `json:"thumbnail_url"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r, 1<<20)).Decode(&v); err != nil {
+		return nil, err
+	}
+	return &page{title: cleanTitle(v.Title), image: v.Thumbnail, final: true}, nil
 }

@@ -35,6 +35,10 @@ type App struct {
 
 	titles chan titleJob
 	fetch  *http.Client // for addresses from outside
+
+	previews chan struct{} // wakes previewLoop
+	chrome   string        // host:port of its DevTools, empty = none
+	llm      *llm
 }
 
 func newApp(st *Store, blobs Blobs) *App {
@@ -50,7 +54,8 @@ func newApp(st *Store, blobs Blobs) *App {
 	})
 	return &App{st: st, blobs: blobs, static: static, wake: make(chan struct{}, 1), fails: map[string]*failure{},
 		running: map[string]bool{}, version: hex.EncodeToString(h.Sum(nil))[:16],
-		titles: make(chan titleJob, 5000), fetch: newFetcher()}
+		titles: make(chan titleJob, 5000), fetch: newFetcher(),
+		previews: make(chan struct{}, 1), chrome: env("CHROME_ADDR", ""), llm: newLLM()}
 }
 
 const (
@@ -359,6 +364,9 @@ func (a *App) handler() http.Handler {
 	h("GET /checklists/{id}/changes", user, a.getChanges)
 	h("POST /checklists/{id}/restore", user, a.restoreList)
 	h("POST /checklists/{id}/titles", user, a.postTitles)
+	h("POST /checklists/{id}/previews", user, a.postPreviews)
+	h("GET /previews", user, a.getPreviews)
+	h("GET /previews/{image}", user, a.getPreviewImage)
 	h("GET /trash", user, a.getTrash)
 	h("POST /import_checkvist", webcfg, a.importJSON)
 	h("GET /changes", user, func(q *req) (any, error) { return a.changes(q, 0) })
@@ -872,6 +880,7 @@ func (a *App) postTask(q *req) (any, error) {
 	})
 	if err == nil && t.Status == 0 {
 		a.wantTitle(t.ID, t.Content, q.r.Host)
+		a.wantPreview(t.Content, q.r.Host)
 	}
 	if err == nil && q.id.addOnly {
 		return receipt(t), nil
@@ -890,7 +899,13 @@ func (a *App) putTask(q *req) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return a.change(q, func(tx *sql.Tx, list, id int64) error {
+	old := ""
+	t, err := a.change(q, func(tx *sql.Tx, list, id int64) error {
+		if f.content != nil {
+			if err := tx.QueryRow(`SELECT content FROM tasks WHERE id=?`, id).Scan(&old); err != nil && err != sql.ErrNoRows {
+				return err
+			}
+		}
 		if q.p.on("parse") && f.tags != nil && q.p.str("task[tags]") == nil { // typed #tags are added to the existing ones
 			t, err := a.st.task(tx, list, id)
 			if err != nil {
@@ -901,6 +916,10 @@ func (a *App) putTask(q *req) (any, error) {
 		}
 		return a.st.updateTask(tx, list, id, f)
 	})
+	if err == nil && f.content != nil && firstLink(t.Content) != firstLink(old) {
+		a.wantPreview(t.Content, q.r.Host)
+	}
+	return t, err
 }
 
 func (a *App) statusFunc(status int) apiFunc {
@@ -1110,6 +1129,7 @@ func (a *App) importText(q *req) (any, error) {
 		for _, t := range out {
 			if t.Status == 0 {
 				a.wantTitle(t.ID, t.Content, q.r.Host)
+				a.wantPreview(t.Content, q.r.Host)
 			}
 		}
 	}

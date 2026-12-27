@@ -37,6 +37,15 @@ a { color: var(--link); }
 ul.comments { margin: .25em 0 0; padding: 0 0 0 .8em; list-style: none; border-left: 2px solid var(--line); font-size: .9em; white-space: pre-wrap; }
 .files img { display: block; max-width: min(100%, 24em); max-height: 14em; margin: .4em 0; }
 .files a.pic { background: none; padding: 0; margin: 0; }
+.card { display: flex; gap: .7em; align-items: center; max-width: 42em; margin: .35em 0 .1em; background: #0003; border-radius: 4px; overflow: hidden; text-decoration: none; letter-spacing: 0; font-size: .85em; }
+.card img { width: 7.5em; height: 5.4em; object-fit: cover; flex: none; background: #0003; }
+.card > span { padding: .35em .7em .35em 0; min-width: 0; }
+.card > span:first-child { padding-left: .7em; }
+.card small { display: block; color: var(--dim); }
+.card .sum { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; color: var(--text); }
+.task.selected .card small, .task.selected .card .sum { color: #dde6f5; }
+.closed .card, .invalid .card { opacity: .5; }
+.nocards .card { display: none; }
 .p1 .text { color: #ff7654; } .p2 .text { color: #4a9bff; } .p3 .text { color: #6ec14f; }
 .p4 .text { background: #991113; } .p5 .text { background: #001aa7; } .p6 .text { background: #145600; }
 .p7 .text { background: #85560f; } .p8 .text { background: #a3431d; } .p9 .text { background: #714490; }
@@ -71,7 +80,7 @@ kbd { font: .85em monospace; border: 1px solid var(--line); border-radius: 3px; 
 .back { margin-top: .2em; font-size: .8em; color: var(--dim); }
 .back a { color: var(--link); }
 dialog .x { display: none; position: sticky; top: 0; float: right; font-size: 1.5em; line-height: 1; padding: .2em .4em; background: var(--bg); z-index: 1; }
-@media (max-width: 700px) { .topbar, .content { padding-left: .8em; padding-right: .8em; } .keys { columns: 1; } dialog .row { flex-wrap: wrap; } .task { margin-left: calc(var(--d) * 1em); } }
+@media (max-width: 700px) { .topbar #filter { flex: 1 1 4em; width: 4em; min-width: 0; } .topbar .spacer { display: none; } .topbar, .content { padding-left: .8em; padding-right: .8em; } .keys { columns: 1; } dialog .row { flex-wrap: wrap; } .task { margin-left: calc(var(--d) * 1em); } }
 #bar { display: none; }
 @media (pointer: coarse) {
   body { padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); -webkit-text-size-adjust: 100%; }

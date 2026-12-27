@@ -237,6 +237,13 @@ variable "langy_gemini_api_key" {
   sensitive   = true
 }
 
+variable "lists_noirdoc_api_key" {
+  description = "noirdoc.de API key for the link summaries in Lists. Set its data residency to DE in the noirdoc portal. Empty: link previews without summaries."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
 variable "gympass_noirdoc_api_key" {
   description = "noirdoc.de API key for the gympass studio matcher (LLM for unclear matches). Empty: rule-based matching only."
   type        = string

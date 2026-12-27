@@ -356,6 +356,8 @@ resource "kubernetes_secret" "lists_secrets" {
     password      = random_password.lists[0].result
     s3-secret-key = random_password.lists_s3[0].result
     links-key     = random_password.lists_links[0].result
+
+    noirdoc-api-key = var.lists_noirdoc_api_key
   }
 }
 

@@ -6,7 +6,9 @@
 //   tasks, lists   the base, up to the server's revision meta.rev
 //   ops            changes in order; done = sent, but not yet part of the base
 //   ids            temporary id (below 0) -> id from the server
-//   meta           rev, at (time of the last sync), lost (texts that were refused)
+//   previews       cards of links, by address
+//   meta           rev, at (time of the last sync), lost (texts that were refused),
+//                  prev (rev of the last preview)
 
 const real = new Map(); // same as ids
 const rid = id => real.get(id) ?? id;
@@ -16,7 +18,7 @@ const newId = () => -(Date.now() * 1000 + Math.floor(Math.random() * 1000));
 let conn = null;
 function openDB() {
   return conn ||= new Promise((ok, no) => {
-    const r = indexedDB.open('lists', 2);
+    const r = indexedDB.open('lists', 3);
     r.onupgradeneeded = e => {
       if (e.oldVersion < 1) {
         const t = r.result.createObjectStore('tasks', { keyPath: 'id' });
@@ -26,6 +28,7 @@ function openDB() {
         r.result.createObjectStore('ids'); r.result.createObjectStore('meta');
       }
       if (e.oldVersion < 2) r.transaction.objectStore('tasks').createIndex('links', 'link_ids', { multiEntry: true });
+      if (e.oldVersion < 3) r.result.createObjectStore('previews', { keyPath: 'url' });
     };
     r.onblocked = () => toast('Please close the other tabs with Lists, they still use the old version', 60000);
     r.onsuccess = () => { r.result.onclose = () => { conn = null; }; r.result.onversionchange = () => { r.result.close(); conn = null; }; ok(r.result); };
@@ -191,7 +194,7 @@ async function cycle() {
   status();
 }
 async function fetchBase() {
-  const [ops, rev = 0, at = 0] = await tx(['ops', 'meta'], 'readonly', (s, m) => [s.getAll(), m.get('rev'), m.get('at')]);
+  const [ops, rev = 0, at = 0, prev = 0] = await tx(['ops', 'meta'], 'readonly', (s, m) => [s.getAll(), m.get('rev'), m.get('at'), m.get('prev')]);
   const done = ops.filter(o => o.done).map(o => o.n); // the answer below includes them
   // The server forgets deleted items after 30 days, and a restored backup is older than this copy.
   let since = Date.now() - at > 25 * 86400e3 ? 0 : rev;
@@ -200,7 +203,11 @@ async function fetchBase() {
   if (c.rev < since) c = await api('GET', `/changes.json?since=${since = 0}`);
   let ls = null;
   if (c.rev !== rev || Date.now() - listsAt > 60000) { ls = (await Promise.all([api('GET', '/checklists.json'), api('GET', '/checklists.json?archived=1')])).flat(); listsAt = Date.now(); }
-  await tx(['tasks', 'lists', 'ops', 'meta'], 'readwrite', (t, l, s, m) => {
+  const allCards = !since || !prev, cards = allCards || c.rev !== rev ? await api('GET', `/previews.json?since=${allCards ? 0 : prev}`) : [];
+  await tx(['tasks', 'lists', 'ops', 'meta', 'previews'], 'readwrite', (t, l, s, m, p) => {
+    if (allCards) p.clear();
+    for (const x of cards) p.put(x);
+    if (allCards || c.rev !== rev) m.put(Math.max(c.rev, cards.at(-1)?.rev || 0), 'prev');
     if (!since) t.clear();
     for (const x of c.tasks) t.put(x);
     for (const x of c.removed) t.delete(x);
@@ -226,6 +233,8 @@ function withTree(t, f) {
   tasks = t; kids = new Map();
   try { f(); return { tasks, kids }; } finally { [tasks, kids] = old; }
 }
+// Address -> card. Also read by the due page.
+async function loadCards() { const [ps] = await tx(['previews'], 'readonly', p => [p.getAll()]); cards = new Map(ps.map(p => [p.url, p])); }
 async function loadTree(id) {
   await saved;
   const [ts, ops, l] = await tx(['tasks', 'ops', 'lists'], 'readonly', (t, s, ls) => [t.index('list').getAll(id), s.getAll(), ls.get(id)]);
@@ -259,7 +268,7 @@ function refresh() { return queued ||= last = last.then(() => { queued = null; r
 async function reload() {
   const id = list.id;
   let v, tree, b;
-  do { v = version; [tree, b] = await Promise.all([loadTree(id), loadBacks()]); if (view !== 'list' || list.id !== id) return; } while (v !== version);
+  do { v = version; [tree, b] = await Promise.all([loadTree(id), loadBacks(), loadCards()]); if (view !== 'list' || list.id !== id) return; } while (v !== version);
   if (!tree.list) return home();
   const n = edit && edit.isNew && tasks.get(edit.id), after = n && before(edit.id); // a new item without text yet
   ({ tasks, kids, list } = tree); backs = b;
@@ -290,7 +299,7 @@ async function showLost() {
 // Removes everything of this account from the device.
 async function wipe() {
   localStorage.clear();
-  await tx(['tasks', 'lists', 'ops', 'ids', 'meta'], 'readwrite', (...s) => { s.forEach(x => x.clear()); });
+  await tx(['tasks', 'lists', 'ops', 'ids', 'meta', 'previews'], 'readwrite', (...s) => { s.forEach(x => x.clear()); });
   if (window.caches) await caches.delete('user');
   others.postMessage({ reload: 1 });
 }

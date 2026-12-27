@@ -238,6 +238,9 @@ func (a *App) daily(ctx context.Context) error {
 	if err := backup(ctx, a.st.db, a.blobs); err != nil {
 		return err
 	}
+	if err := a.st.dropPreviews(); err != nil {
+		return err
+	}
 	keys, err := a.st.purge()
 	if err != nil {
 		return err

@@ -52,6 +52,9 @@ Additional:
 | `POST /checklists/ID/restore` | Bring back a deleted list |
 | `POST /checklists/ID/tasks/TID/move` | To another list, `to_checklist_id`, optional `parent_id` (an item there) |
 | `POST /checklists/ID/titles` | Look up titles of bare links, optional `task_ids` (with their sub-items) |
+| `GET /previews?since=REV` | Link previews: `url`, `title`, `site`, `summary`, `image`. Not for keys limited to lists |
+| `GET /previews/IMAGE` | The picture of a preview, a small JPEG |
+| `POST /checklists/ID/previews` | Look up previews that are missing or incomplete, optional `task_ids` (with their sub-items) |
 | `GET, POST /webhooks`, `DELETE /webhooks/HID` | `url`, optional `checklist_id` |
 
 Creating and changing items also accepts `after_id` (0 = first) instead of `task[position]`.
@@ -61,7 +64,21 @@ Webhooks get a POST with `event`, `rev`, `tasks` and `removed`. `X-Lists-Signatu
 ## Links
 
 - **Titles:** a new item that is only an address becomes `[title](address)` a moment later, however it was added. For existing ones there are the commands `ft` and "Fetch titles of all bare links in this list". The server opens the page for this (`titles.go`), only on ports 80 and 443 of public addresses, so never anything in the cluster. Pages that want a login or block programs keep the plain address.
+- **Previews:** the first link of an item gets a card with picture, summary and site name; the item itself is not changed. New links get it by themselves, existing ones with `fp` or "Fetch previews of all links in this list". `pv` hides the cards. See below.
 - **Between items:** `[[` while editing finds an item in any list and inserts `[text](/item/ID)`. The other item shows "Linked from". In the API: `link_ids` on all items, `backlink_ids` when reading a single one.
+
+## Link previews
+
+`previews.go` looks up one link at a time; the table `previews` is also the queue, so a restart loses nothing.
+
+1. The server reads the page like it does for titles: `og:image` and the text of the article.
+2. If the picture or the text is missing, Chrome (`gitops/apps/lists/chrome.yaml`) opens the page and takes a screenshot. It uses a fresh private window each time and does not hide that it is automated, so pages with a bot check get no card.
+3. The page title and up to 10,000 characters of text go to [noirdoc](https://noirdoc.de/docs/) for a summary (`summary.go`); the address does not. With very little text the page's own description is used instead.
+4. Pictures become JPEGs of at most 480 px in the bucket, under `previews/`.
+
+Only models hosted in Germany are used: Mistral Small on IONOS, then Gemma on AKI.IO. Every answer names its provider; if it is not in `NOIRDOC_PROVIDERS`, the answer is dropped and summaries stay off until the next start. Also set the data residency of the key to DE in the noirdoc portal. `NOIRDOC_PER_DAY` (500) limits the cost. The key is `lists_noirdoc_api_key` in Terraform; without it there are cards but no summaries.
+
+Chrome has no access to the network except through a proxy in this app (`LISTS_PROXY_ADDR`), which allows only public addresses on ports 80 and 443. The image is pinned; update it from time to time.
 
 ## Staying signed in
 
@@ -99,6 +116,7 @@ Both are in the private bucket `lists` of the simon-frey.com MinIO, reachable on
 ## Development
 
     go test ./...
+    CHROME_TEST_ADDR=127.0.0.1:9333 go test -run Chrome ./...   # with google-chrome --headless=new --remote-debugging-port=9333 --remote-allow-origins=http://lists.internal
     LISTS_ADDR=127.0.0.1:8099 LISTS_PASSWORD=local-test-only LISTS_DATA_DIR=/tmp/lists LISTS_BLOB_DIR=/tmp/lists-files LISTS_INSECURE_COOKIE=true go run .
 
 (`/tmp/lists` must exist.)

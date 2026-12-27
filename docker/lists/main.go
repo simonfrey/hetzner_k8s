@@ -101,6 +101,12 @@ func serve() error {
 		go app.titleLoop(ctx)
 	}
 
+	go app.previewLoop(ctx)
+	if addr := os.Getenv("LISTS_PROXY_ADDR"); addr != "" {
+		p := &http.Server{Addr: addr, Handler: proxy(app.fetch), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: time.Minute}
+		go func() { log.Fatal(p.ListenAndServe()) }()
+	}
+
 	srv := &http.Server{Addr: env("LISTS_ADDR", ":8080"), Handler: app.handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 	go func() {
 		<-ctx.Done()

@@ -18,10 +18,20 @@ async function customCSS(url) {
   return load.catch(() => new Response('', { headers: { 'Content-Type': 'text/css' } }));
 }
 
+// Pictures of link previews: the address changes with the picture.
+async function picture(req) {
+  const c = await caches.open(USER), old = await c.match(req);
+  if (old) return old;
+  const r = await fetch(req);
+  if (r.ok && r.headers.get('Content-Type') === 'image/jpeg') await c.put(req, r.clone());
+  return r;
+}
+
 addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   if (url.pathname === '/custom.css') return e.respondWith(customCSS(url));
+  if (/^\/previews\/[0-9a-f]+$/.test(url.pathname)) return e.respondWith(picture(e.request));
   const page = e.request.mode === 'navigate' && /^\/(due|checklists\/\d+|item\/\d+)?$/.test(url.pathname);
   const file = page ? '/' : url.pathname;
   if (page || url.pathname.startsWith('/static/')) e.respondWith(caches.open(SHELL).then(c => c.match(file)).then(r => r || fetch(e.request)));

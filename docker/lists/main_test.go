@@ -535,6 +535,7 @@ func TestKeyScopes(t *testing.T) {
 		{"POST", item + "/tags", "tags=a"}, {"POST", item + "/comments", "comment[comment]=c"}, {"PUT", item + "/comments/1", "comment[comment]=c"}, {"DELETE", item + "/comments/1", ""},
 		{"POST", item + "/attachments", ""}, {"DELETE", item + "/attachments/1", ""}, {"GET", "/api_keys", ""}, {"POST", "/api_keys", "name=n"}, {"GET", "/custom_css", ""},
 		{"GET", "/trash", ""}, {"POST", m + "/restore", ""}, {"POST", m + "/titles", ""},
+		{"POST", m + "/previews", ""}, {"GET", "/previews", ""}, {"GET", "/previews/abc", ""},
 	}
 
 	// Add only: every way in (key, basic auth, login, refresh) can add and nothing else.
@@ -571,7 +572,7 @@ func TestKeyScopes(t *testing.T) {
 	// Full access to one list.
 	k2 := create(`{"name":"one","lists":[`+p(mine)+`]}`, 200)
 	e.tok = k2.Key
-	for _, u := range []string{o, o + "/tasks", o + "/changes?since=0", o + "/tasks/" + p(y.ID), "/changes?since=0", "/webhooks", "/trash"} {
+	for _, u := range []string{o, o + "/tasks", o + "/changes?since=0", o + "/tasks/" + p(y.ID), "/changes?since=0", "/webhooks", "/trash", "/previews", "/previews/abc"} {
 		e.form("GET", u, "", 403, nil)
 	}
 	e.form("GET", otherAtt, "", 404, nil)

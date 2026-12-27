@@ -15,6 +15,7 @@ let query = '';
 let edit = null;            // {id, isNew, el, parse}
 let undoStack = [];
 let backs = new Map();     // id -> [{id, text}], the items that link to it
+let cards = new Map();     // address -> preview of the page
 let view = 'start';         // start | list | due | login
 
 const childrenOf = id => kids.get(id) || [];
@@ -123,13 +124,25 @@ function dueClass(t) {
   const d = isoDay(new Date());
   return t.due < d ? 'dueOverdue' : t.due === d ? 'dueToday' : 'dueFuture';
 }
+// The first link of a text, as the server looks it up (previews.go).
+const firstRe = /`[^`]+`|\[[^\]]+\]\((https?:\/\/(?:[^\s()]|\([^\s()]*\))+)\)|(https?:\/\/[^\s<>]*[^\s<>.,:;!?"')\]])/g;
+function firstLink(s) {
+  for (const m of s.matchAll(firstRe)) if (m[1] || m[2]) return (m[1] || m[2]).replace(/\(/g, '%28').replace(/\)/g, '%29');
+  return '';
+}
+function cardHTML(t) {
+  const p = cards.get(firstLink(t.content)); if (!p) return '';
+  const text = p.summary || (t.content.includes(p.title) ? '' : p.title);
+  if (!text && !p.image) return '';
+  return `<a class="card" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer" tabindex="-1">${p.image ? `<img loading="lazy" src="/previews/${esc(p.image)}" alt="">` : ''}<span><small>${esc(p.site)}</small><span class="sum">${esc(text)}</span></span></a>`;
+}
 function rowHTML(t) {
   const files = (t.attachments || []).map(a => /^image\//.test(a.content_type)
     ? `<a class="pic" href="${a.url}" target="_blank"><img loading="lazy" src="${a.url}" alt="${esc(a.name)}"></a>`
     : `<a href="${a.url}" target="_blank">${esc(a.name)}</a>`).join('');
   return `<span class="text">${md(t.content) || '&nbsp;'}</span>` +
     Object.keys(t.tags || {}).map(x => `<span class="tag">#${esc(x)}</span>`).join('') +
-    (t.due ? `<span class="due">${esc(t.due)}</span>` : '') + (files ? `<div class="files">${files}</div>` : '') +
+    (t.due ? `<span class="due">${esc(t.due)}</span>` : '') + (files ? `<div class="files">${files}</div>` : '') + cardHTML(t) +
     ((t.notes || []).length ? `<ul class="comments">${t.notes.map(n => `<li>${md(n.comment)}</li>`).join('')}</ul>` : '') +
     (backs.has(t.id) ? `<div class="back">Linked from: ${backs.get(t.id).map(x => `<a href="/item/${x.id}">${esc(x.text)}</a>`).join(' · ')}</div>` : '');
 }
@@ -182,7 +195,7 @@ function render() {
     const editing = edit && edit.id === t.id;
     if (!el) { el = document.createElement('div'); el.dataset.id = t.id; els.set(t.id, el); }
     if (!editing) {
-      const sig = JSON.stringify([t.content, t.tags, t.due, t.notes, t.attachments, backs.get(t.id), n > 0, isFolded]);
+      const sig = JSON.stringify([t.content, t.tags, t.due, t.notes, t.attachments, backs.get(t.id), cards.get(firstLink(t.content)), n > 0, isFolded]);
       if (el.sig !== sig) { el.innerHTML = (n ? `<span class="bullet">${isFolded ? '+' : '⁕'}</span>` : '') + rowHTML(t); el.sig = sig; }
     }
     el.className = ['task', d === 0 && 'top', t.status === 1 && 'closed', t.status === 2 && 'invalid', isFolded && 'folded', context && 'context',
@@ -458,6 +471,13 @@ async function fetchTitles(all) {
   const r = await api('POST', `/checklists/${id}/titles`, all ? {} : { task_ids: ids.map(rid) });
   toast(r.queued ? `Looking up ${r.queued} title${r.queued > 1 ? 's' : ''}, they appear here one by one` : 'No items that are only an address');
 }
+async function fetchCards(all) {
+  const id = list.id, ids = targets();
+  if (!all && !ids.length) return;
+  await sync(); if (offline) return toast('This needs a connection');
+  const r = await api('POST', `/checklists/${id}/previews`, all ? {} : { task_ids: ids.map(rid) });
+  toast(r.queued ? `Looking up ${r.queued} link${r.queued > 1 ? 's' : ''}, the previews appear here one by one` : 'No links without a preview');
+}
 async function trash() {
   await sync(); if (offline) return toast('This needs a connection');
   const r = await api('GET', '/trash'), day = s => new Date(s.replace(/\//g, '-').replace(' ', 'T').replace(' +0000', 'Z')).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
@@ -587,6 +607,9 @@ const actions = [
   ['mm', 'Move to a list or below any item', moveItems],
   ['ft', 'Fetch titles of bare links (item with sub-items)', () => guard(fetchTitles())],
   ['', 'Fetch titles of all bare links in this list', () => guard(fetchTitles(true))],
+  ['fp', 'Fetch link previews (item with sub-items)', () => guard(fetchCards())],
+  ['', 'Fetch previews of all links in this list', () => guard(fetchCards(true))],
+  ['pv', 'Show / hide link previews', () => { localStorage.setItem('cards', localStorage.getItem('cards') === 'off' ? 'on' : 'off'); showCards(); }, 'd'],
   ['tt', 'Tags', () => { const t = tasks.get(sel); t && ask('Tags, separated by commas', Object.keys(t.tags || {}).join(', '), v => setAll('tags', v, 'tags')); }],
   ['ct', 'Clear tags', () => setAll('tags', '', 'tags')],
   ['dd', 'Due date (today, fri, +2w, 24.12., asap)', () => { const t = tasks.get(sel); t && ask('Due: today, tomorrow, fri, +3, +2w, 24.12., asap; empty = none', t.due || '', v => setAll('due', v, 'due_date')); }, 'd'],
@@ -695,7 +718,7 @@ function imported(op, ts) {
 let nav = 0; // counts page changes, so that a slow one does not replace a newer one
 function reset(v) { if (edit) finish(true); view = v; query = filterBox.value = ''; marks.clear(); undoStack = []; focusId = 0; nav++; els.clear(); content.textContent = ''; document.body.id = v; }
 async function openList(id, { task = 0 } = {}) {
-  const n = ++nav, [tree, b] = await Promise.all([loadTree(id), loadBacks()]);
+  const n = ++nav, [tree, b] = await Promise.all([loadTree(id), loadBacks(), loadCards()]);
   if (n !== nav) return;
   if (!tree.list) { toast('This list does not exist'); return home(); }
   reset('list'); ({ tasks, kids, list } = tree); backs = b;
@@ -718,6 +741,7 @@ async function goDue(push = true) {
   await leave();
   const n = push ? ++nav : nav;
   const ls = (await loadLists()).filter(l => !l.archived), names = new Map(ls.map(l => [l.id, l.name]));
+  await loadCards();
   const b = await loadBacks(), ts = (await loadAll('due')).filter(t => t.due && !t.status && names.has(t.checklist_id));
   if (n !== nav) return;
   if (push) history.pushState(null, '', '/due');
@@ -772,7 +796,10 @@ if (touch && window.visualViewport) {
   v.addEventListener('resize', at); v.addEventListener('scroll', at);
 }
 
+const showCards = () => document.documentElement.classList.toggle('nocards', localStorage.getItem('cards') === 'off');
+
 // ---------- start ----------
+showCards();
 if (navigator.serviceWorker) {
   const had = navigator.serviceWorker.controller; // null on the first visit
   navigator.serviceWorker.register('/sw.js').catch(() => {});

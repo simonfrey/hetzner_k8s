@@ -171,7 +171,7 @@ func (a *App) lookUp(ctx context.Context, link string) (*Preview, []byte) {
 			note("browser", err)
 		} else {
 			if len(b.text) > len(pg.text) {
-				pg.text = b.text
+				pg.text, pg.lang = b.text, b.lang
 			}
 			if pg.title == "" {
 				pg.title = b.title
@@ -215,6 +215,7 @@ const (
 
 type page struct {
 	title, about, image, text string
+	lang                      string // as the page declares it, e.g. de
 	picture                   []byte // the link is a picture itself
 	final                     bool   // Chrome would not find more
 }
@@ -276,6 +277,8 @@ func (a *App) loadPage(ctx context.Context, link string) (*page, error) {
 	return readPage(r, u, res.Request.URL)
 }
 
+var reLang = regexp.MustCompile(`^[a-z]{2,3}$`)
+
 // readPage takes the parts of a page that a card needs. asked is the address of
 // the link, final the one it led to.
 func readPage(r io.Reader, asked, final *url.URL) (*page, error) {
@@ -283,11 +286,13 @@ func readPage(r io.Reader, asked, final *url.URL) (*page, error) {
 	if err != nil {
 		return nil, err
 	}
-	meta, title := map[string]string{}, ""
+	meta, title, lang := map[string]string{}, "", ""
 	var walk func(*html.Node)
 	walk = func(n *html.Node) {
 		if n.Type == html.ElementNode {
 			switch n.DataAtom {
+			case atom.Html:
+				lang, _, _ = strings.Cut(strings.ToLower(attr(n, "lang")), "-")
 			case atom.Title:
 				if title == "" && n.FirstChild != nil && n.Namespace == "" {
 					title = n.FirstChild.Data
@@ -328,7 +333,10 @@ func readPage(r io.Reader, asked, final *url.URL) (*page, error) {
 	if reWall.MatchString(strings.ToLower(t)) {
 		return nil, errors.New("the page is not shown to programs")
 	}
-	p := &page{title: t, about: cleanTitle(first("og:description", "description", "twitter:description"))}
+	if !reLang.MatchString(lang) {
+		lang = ""
+	}
+	p := &page{title: t, lang: lang, about: cleanTitle(first("og:description", "description", "twitter:description"))}
 	if i := first("og:image:secure_url", "og:image", "og:image:url", "twitter:image", "twitter:image:src"); i != "" {
 		if iu, err := final.Parse(i); err == nil && (iu.Scheme == "http" || iu.Scheme == "https") {
 			p.image = iu.String()

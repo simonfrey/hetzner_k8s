@@ -57,7 +57,7 @@ type site struct {
 func newSite(t *testing.T) *site {
 	s := &site{provider: "ionos", fail: map[string]int{}, answer: "**Bees** can count."}
 	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		head := `<html><head><title>Bees</title><meta name="description" content="A description of the page about bees that count"><meta property="og:image" content="/pic.png"></head><body><nav>MENU</nav>`
+		head := `<html lang="de-DE"><head><title>Bees</title><meta name="description" content="A description of the page about bees that count"><meta property="og:image" content="/pic.png"></head><body><nav>MENU</nav>`
 		switch r.URL.Path {
 		case "/v1/chat/completions":
 			var q struct {
@@ -133,7 +133,7 @@ func TestPreviews(t *testing.T) {
 	if got.Summary != "Bees can count." || got.Title != "Bees" || got.Image == "" || got.Rev == 0 {
 		t.Fatalf("%+v", got)
 	}
-	if strings.Contains(s.prompt, "EVIL") || strings.Contains(s.prompt, "MENU") || strings.Contains(s.prompt, s.URL) || len(s.prompt) > maxText+300 {
+	if strings.Contains(s.prompt, "EVIL") || strings.Contains(s.prompt, "MENU") || strings.Contains(s.prompt, s.URL) || len(s.prompt) > maxText+500 || !strings.Contains(s.prompt, `"de"`) {
 		t.Fatal(len(s.prompt), s.prompt[:300])
 	}
 	r := httptest.NewRequest("GET", "/previews/"+got.Image, nil)

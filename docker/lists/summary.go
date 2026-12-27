@@ -48,7 +48,12 @@ func (a *App) summarize(ctx context.Context, p *page) (string, error) {
 	if !a.st.mayAsk(l.perDay) {
 		return "", errors.New("the limit for today is reached")
 	}
-	text := "Title: " + p.title + "\nDescription: " + p.about + "\n\nPage text:\n" + p.text
+	text := "Title: " + p.title + "\nDescription: " + p.about + "\n\nPage text:\n" + p.text +
+		"\n\n(End of the page text.) Now write the preview text in the language of the page"
+	if p.lang != "" {
+		text += ", which has the language code \"" + p.lang + "\""
+	}
+	text += ". Do not translate."
 	var err error
 	for _, m := range l.models {
 		var s string

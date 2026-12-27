@@ -17,7 +17,7 @@ GERMANY = (47.2, 55.1, 5.8, 15.1)
 
 # Raise this when the scraped area or the raw format changes: running
 # deployments then rescrape right away instead of at the next monthly run.
-SCOPE = "de-1"
+SCOPE = "de-2"
 
 # key -> display info. "plans" is filled at scrape time for Wellhub (its plan
 # list comes from its API); the others are fixed here.

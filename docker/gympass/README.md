@@ -13,7 +13,7 @@ All of these are the JSON APIs behind the providers' public studio finders. No h
 | Urban Sports Club | `urbansportsclub.com/de/studios-map?plan_type=1,2,3,6` | The city comes from the PHP session: load `/de/venues?city_id=…` with the same cookie jar first. One query returns everything within 25 km, so about 530 of the 1,970 German cities on its list are enough to reach all of them. Plans Essential < Classic < Premium < Max. |
 | EGYM Wellpass | `gymfinder.int.api.egym.com/v1/gym/overview?searchFilter=wellpass` | All of Germany and Austria in one response, Austria is filtered out. `mt` holds `UNLIMITED` (normal membership) and `PLUS_1`. |
 | Epassi (Hansefit) | `POST api.epassi.com/fitness-discovery-service/api/v1/studios` | Bounding box, 100 per page, at most 10,000 per query (bigger boxes get split). One plan. |
-| ClassPass, Wellhub | `snapshots/*.json` | Collected by hand in a browser, because both refuse scripted requests. ClassPass: all of Germany. Wellhub: only Berlin and Hamburg so far (`cities` in the snapshot; the page says so). |
+| ClassPass, Wellhub | `snapshots/*.json` | Collected by hand in a browser, because both refuse scripted requests. Both cover all of Germany (a snapshot with a `cities` list is partial, and the page says so). |
 
 Plans are in `gympass/config.py`. `gympass/cities.json` has one place per German municipality (GeoNames, CC BY 4.0; rebuild with `tools/build_cities.py`); every studio is put into one of them.
 

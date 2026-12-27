@@ -1,0 +1,178 @@
+# Chrome for link previews: opens pages that show nothing without scripts and
+# takes the screenshots. Only lists uses it (docker/lists/chrome.go).
+#
+# It opens pages from the internet, so it is cut off: its only way out is the
+# proxy in lists, which allows public addresses on ports 80 and 443 only. The
+# image starts Chrome without its own sandbox; the pod limits below replace it.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: chrome
+  namespace: lists
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: chrome
+  template:
+    metadata:
+      labels:
+        app: chrome
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      shareProcessNamespace: true # cleans up ended Chrome processes
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: chrome
+          image: chromedp/headless-shell:160.0.8195.45@sha256:4e0b5aa7371da0f37d5aec4287254ee074753ad220a25206332a11459ae2e0b0
+          args:
+            - --disable-dev-shm-usage
+            - --user-data-dir=/tmp/chrome
+            - --remote-allow-origins=http://lists.internal
+            - --proxy-server=http://lists-proxy.lists.svc.cluster.local:8081
+            # Also addresses of the pod itself go to the proxy, which refuses them.
+            - --proxy-bypass-list=<-loopback>
+            - --force-webrtc-ip-handling-policy=disable_non_proxied_udp
+          env:
+            - name: HOME
+              value: /tmp
+          ports:
+            - name: devtools
+              containerPort: 9222
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /json/version
+              port: devtools
+              httpHeaders:
+                - name: Host
+                  value: localhost
+            periodSeconds: 15
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /json/version
+              port: devtools
+              httpHeaders:
+                - name: Host
+                  value: localhost
+            initialDelaySeconds: 30
+            periodSeconds: 60
+            timeoutSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: 20m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 768Mi
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: chrome
+  namespace: lists
+spec:
+  selector:
+    app: chrome
+  ports:
+    - name: devtools
+      port: 9222
+      targetPort: devtools
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: lists-proxy
+  namespace: lists
+spec:
+  selector:
+    app: lists
+  ports:
+    - name: proxy
+      port: 8081
+      targetPort: proxy
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: chrome
+  namespace: lists
+spec:
+  podSelector:
+    matchLabels:
+      app: chrome
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: lists
+      ports:
+        - port: 9222
+          protocol: TCP
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app: lists
+      ports:
+        - port: 8081
+          protocol: TCP
+    # To find lists-proxy.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+---
+# The proxy is for Chrome only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: lists
+  namespace: lists
+spec:
+  podSelector:
+    matchLabels:
+      app: lists
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - port: 8080
+          protocol: TCP
+    - from:
+        - podSelector:
+            matchLabels:
+              app: chrome
+      ports:
+        - port: 8081
+          protocol: TCP

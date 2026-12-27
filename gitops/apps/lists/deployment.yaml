@@ -26,7 +26,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: lists
-          image: ghcr.io/simonfrey/hetzner_k8s/lists:c26529b2ba2cf22862051cf953f283112497dc72 # docker/lists
+          image: ghcr.io/simonfrey/hetzner_k8s/lists:b8dd3d2e4600e8c608b59ceec32933ffa1cf8dbb # docker/lists
           env:
             - name: LISTS_USERNAME
               value: simon
@@ -57,9 +57,29 @@ spec:
                 secretKeyRef:
                   name: lists-secrets
                   key: s3-secret-key
+            # Link previews: Chrome is in chrome.yaml, the proxy is its way out.
+            - name: CHROME_ADDR
+              value: chrome.lists.svc.cluster.local:9222
+            - name: LISTS_PROXY_ADDR
+              value: ":8081"
+            # Summaries by noirdoc.de. Only models that run in Germany, and only
+            # these providers may answer. Without a key there are no summaries.
+            - name: NOIRDOC_MODELS
+              value: mistralai/Mistral-Small-24B-Instruct,google/gemma-4-26B-A4B-it-chat
+            - name: NOIRDOC_PROVIDERS
+              value: ionos,aki-io
+            - name: NOIRDOC_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: lists-secrets
+                  key: noirdoc-api-key
+                  optional: true
           ports:
             - name: http
               containerPort: 8080
+              protocol: TCP
+            - name: proxy
+              containerPort: 8081
               protocol: TCP
           # Waits up to 5 minutes for the backup storage on a setup from 0.
           startupProbe:

@@ -1,4 +1,4 @@
-# Gym pass overlap finder (https://simon-frey.com/gympass): scraper + matcher +
+# Gym pass overlap finder (https://simon-frey.com/gemeinsam-trainieren): scraper + matcher +
 # static web server in one small Python image. See README.md.
 FROM python:3.13-slim
 

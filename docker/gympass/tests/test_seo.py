@@ -38,7 +38,7 @@ class SeoTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn("Ja: 1 Studio akzeptiert in Berlin sowohl", html)
         self.assertIn('data-preset="Du:usc.classic;Person 2:wellpass.wellpass"', html)
-        self.assertIn("/gympass/urban-sports-club-classic-vs-egym-wellpass/berlin/", html)
+        self.assertIn("/gemeinsam-trainieren/urban-sports-club-classic-vs-egym-wellpass/berlin/", html)
         self.assertNotIn("{{", html)
 
     def test_unknown_and_empty_city_404(self):
@@ -56,7 +56,7 @@ class SeoTest(unittest.TestCase):
 
     def test_sitemap(self):
         xml = self.site.sitemap()
-        self.assertIn("<loc>https://simon-frey.com/gympass/</loc>", xml)
+        self.assertIn("<loc>https://simon-frey.com/gemeinsam-trainieren/</loc>", xml)
         self.assertIn("urban-sports-club-classic-vs-egym-wellpass/koeln/", xml)
         self.assertIn("<lastmod>2026-12-18</lastmod>", xml)
 

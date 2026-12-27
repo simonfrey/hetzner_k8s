@@ -369,7 +369,7 @@
   addEventListener("hashchange", () => location.reload());
 
   readHash();
-  fetch("/gympass/studios.json").then((r) => {
+  fetch("/gemeinsam-trainieren/studios.json").then((r) => {
     if (!r.ok) throw new Error(r.status === 503 ? "Die Studiodaten werden gerade erstellt. Versuch es in einer Stunde nochmal." : "Die Studiodaten konnten nicht geladen werden.");
     return r.json();
   }).then((d) => {

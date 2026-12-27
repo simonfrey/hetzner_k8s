@@ -1,9 +1,10 @@
-"""Static file server for /gympass plus a background thread that refreshes the data.
+"""Static file server for /gemeinsam-trainieren plus a background thread that refreshes the data.
 
-/gympass/            -> web/index.html (and the other files in web/)
-/gympass/studios.json -> <data dir>/studios.json (gzip version when the client accepts it)
-/gympass/healthz     -> 200
-/gympass/sitemap.xml and the comparison pages -> rendered by seo.py
+/gemeinsam-trainieren/            -> web/index.html (and the other files in web/)
+/gemeinsam-trainieren/studios.json -> <data dir>/studios.json (gzip version when the client accepts it)
+/gemeinsam-trainieren/healthz     -> 200
+/gympass...          -> 301 to the same page below /gemeinsam-trainieren
+/gemeinsam-trainieren/sitemap.xml and the comparison pages -> rendered by seo.py
 """
 import hashlib
 import logging
@@ -20,7 +21,8 @@ from .providers import snapshot
 from .util import read_json
 
 log = logging.getLogger("gympass.server")
-PREFIX = "/gympass"
+PREFIX = "/gemeinsam-trainieren"
+OLD_PREFIX = "/gympass"  # the address until 2026-12-27; shared links must keep working
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -99,8 +101,22 @@ class Handler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(body)
 
+    def _moved(self, location):
+        self.send_response(301)
+        self.send_header("Location", location)
+        self.send_header("Cache-Control", "public, max-age=86400")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def do_GET(self):  # noqa: N802
         path = self.path.split("?", 1)[0].split("#", 1)[0]
+        if path == OLD_PREFIX or path.startswith(OLD_PREFIX + "/"):
+            # Same page, same query, new address. Browsers carry the #... part over themselves.
+            rel = path[len(OLD_PREFIX):] or "/"
+            if not rel.endswith("/") and "." not in rel.rsplit("/", 1)[-1]:
+                rel += "/"
+            query = self.path.split("#", 1)[0].partition("?")[2]
+            return self._moved(PREFIX + rel + ("?" + query if query else ""))
         if path == PREFIX:
             self.send_response(301)
             self.send_header("Location", PREFIX + "/")
@@ -132,7 +148,7 @@ class Handler(BaseHTTPRequestHandler):
     do_HEAD = do_GET
 
     def _image(self, rel):
-        """/gympass/og/start.png and /gympass/og/<comparison>[/<city>].png, drawn by og.py."""
+        """/gemeinsam-trainieren/og/start.png and /gemeinsam-trainieren/og/<comparison>[/<city>].png, drawn by og.py."""
         m = re.fullmatch(r"og/([a-z0-9-]+(?:/[a-z0-9-]+)?)\.png", rel)
         site = self.site() if m else None
         if m and site is None:

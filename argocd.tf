@@ -635,7 +635,7 @@ resource "kubernetes_secret" "langy_secrets" {
 }
 
 # ============================================================================
-# Gympass (simon-frey.com/gympass) — noirdoc LLM key for studio matching
+# Gympass (simon-frey.com/gemeinsam-trainieren) — noirdoc LLM key for studio matching
 # ============================================================================
 
 resource "kubernetes_secret" "gympass_secrets" {

@@ -104,7 +104,7 @@ def render(*, title, number, caption, back, front, bounds=None):
     text(LEFT - 4, y, number, font, VOLT)
     font, _ = _fit(caption, "SemiBold", 48, TEXT_W, 28)
     text(LEFT, y + 56, caption, font, PAPER)
-    text(LEFT, 588, "simon-frey.com/gympass", _font("SemiBold", 32), GREY)
+    text(LEFT, 588, "simon-frey.com/gemeinsam-trainieren", _font("SemiBold", 32), GREY)
 
     out = io.BytesIO()
     img.resize((W, H), Image.LANCZOS).quantize(128, dither=Image.Dither.NONE).save(out, "PNG", optimize=True)

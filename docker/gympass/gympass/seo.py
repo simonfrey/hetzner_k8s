@@ -1,9 +1,9 @@
 """Server-side rendered landing pages for search engines.
 
-/gympass/                                  overview, links to every comparison
-/gympass/<pass-a>-vs-<pass-b>/              e.g. urban-sports-club-classic-vs-egym-wellpass
-/gympass/<pass-a>-vs-<pass-b>/<city>/       the same comparison for one city
-/gympass/sitemap.xml                       all of the above
+/gemeinsam-trainieren/                                  overview, links to every comparison
+/gemeinsam-trainieren/<pass-a>-vs-<pass-b>/              e.g. urban-sports-club-classic-vs-egym-wellpass
+/gemeinsam-trainieren/<pass-a>-vs-<pass-b>/<city>/       the same comparison for one city
+/gemeinsam-trainieren/sitemap.xml                       all of the above
 
 Each page is web/index.html with a page-specific title, description, canonical
 URL, heading, preset memberships for the tool and a text section with the real
@@ -20,7 +20,7 @@ from . import og
 from .config import GERMANY
 from .util import slug
 
-BASE_URL = os.environ.get("GYMPASS_BASE_URL", "https://simon-frey.com/gympass")
+BASE_URL = os.environ.get("GYMPASS_BASE_URL", "https://simon-frey.com/gemeinsam-trainieren")
 MIN_CITY = 10  # fewer shared studios in a city: no page of its own (would be thin)
 SITE_NAME = "Gemeinsam trainieren"
 
@@ -82,7 +82,7 @@ class Site:
 
     # ---- pages ------------------------------------------------------------
     def render(self, rel):
-        """rel: path below /gympass/ ('' for the overview). Returns (status, html) or None for a redirect-less 404."""
+        """rel: path below /gemeinsam-trainieren/ ('' for the overview). Returns (status, html) or None for a redirect-less 404."""
         parts = [p for p in rel.strip("/").split("/") if p]
         if not parts:
             return 200, self._overview()
@@ -143,12 +143,12 @@ class Site:
             return ""
         pairs = sorted(self.pairs.values(), key=lambda p: (p["a"]["label"], p["b"]["label"]))
         compare = "".join(
-            f'<li><a href="/gympass/{p["slug"]}/">{escape(p["a"]["label"])} vs. {escape(p["b"]["label"])}</a></li>'
+            f'<li><a href="/gemeinsam-trainieren/{p["slug"]}/">{escape(p["a"]["label"])} vs. {escape(p["b"]["label"])}</a></li>'
             for p in pairs)
         # The same pages, worded the way people ask: the employer pass is usually "mine",
         # the self-booked Urban Sports Club the friend's.
         friend = "".join(
-            f'<li><a href="/gympass/{p["slug"]}/">Ich habe {escape(p["b"]["label"])}, du hast '
+            f'<li><a href="/gemeinsam-trainieren/{p["slug"]}/">Ich habe {escape(p["b"]["label"])}, du hast '
             f'{escape(p["a"]["label"])}: Wo können wir trainieren?</a></li>' for p in pairs)
         return ('<div class="footer-links">'
                 f'<nav class="compare-links" aria-label="Mit Freunden trainieren"><h2>Mit Freunden trainieren</h2><ul>{friend}</ul></nav>'
@@ -248,7 +248,7 @@ class Site:
             if cid == current:
                 links.append(f'<li><span aria-current="page">{name} <small>{_n(k)}</small></span></li>')
             else:
-                links.append(f'<li><a href="/gympass/{pair["slug"]}/{cid}/">{name} <small>{_n(k)}</small></a></li>')
+                links.append(f'<li><a href="/gemeinsam-trainieren/{pair["slug"]}/{cid}/">{name} <small>{_n(k)}</small></a></li>')
         return '<ul class="chips">' + "".join(links) + "</ul>" if links else ""
 
     # ---- overview -------------------------------------------------------------
@@ -266,7 +266,7 @@ class Site:
             cells = []
             for b in labels:
                 pair = self.pairs.get(f'{a["slug"]}-vs-{b["slug"]}') or self.pairs.get(f'{b["slug"]}-vs-{a["slug"]}')
-                cells.append(f'<td><a href="/gympass/{pair["slug"]}/">{_n(len(pair["venues"]))}</a></td>' if pair
+                cells.append(f'<td><a href="/gemeinsam-trainieren/{pair["slug"]}/">{_n(len(pair["venues"]))}</a></td>' if pair
                              else "<td>–</td>")
             rows.append(f"<tr><th scope=\"row\">{escape(a['label'])}</th>{''.join(cells)}</tr>")
         matrix = (f'<div class="matrix-wrap"><table class="matrix"><caption>Studios, die beide Mitgliedschaften '
@@ -314,7 +314,7 @@ class Site:
             desc = (f"{_n(n)} {'Studio' if n == 1 else 'Studios'} in {city['name']} mit {a} und {b}"
                     + (f", am häufigsten: {top_cats[0]}" if top_cats else "") + ". Alle auf einer Karte.")
             more = (f'<h3>Andere Städte</h3>{self._city_chips(pair, cid)}'
-                    f'<p><a href="/gympass/{pair["slug"]}/">{escape(a)} vs. {escape(b)}: alle Städte</a></p>')
+                    f'<p><a href="/gemeinsam-trainieren/{pair["slug"]}/">{escape(a)} vs. {escape(b)}: alle Städte</a></p>')
         else:
             top = pair["by_city"].most_common(1)[0]
             facts.append(("Die meisten in", f"{self.cities[top[0]]['name']} ({_n(top[1])})"))

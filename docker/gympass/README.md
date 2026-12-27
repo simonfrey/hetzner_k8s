@@ -1,6 +1,6 @@
 # gympass: studio overlap finder
 
-https://simon-frey.com/gympass: pick your fitness memberships and your friends' memberships, then see the studios where all of you can train. The page is in German and covers all of Germany.
+https://simon-frey.com/gemeinsam-trainieren: pick your fitness memberships and your friends' memberships, then see the studios where all of you can train. The page is in German and covers all of Germany.
 
 One container serves the page and refreshes the data itself: when `/data/studios.json` is older than `GYMPASS_REFRESH_HOURS` (720 h, i.e. monthly), a background thread scrapes, matches and writes a new file. A changed `SCOPE` in `config.py` triggers it too (the old data stays online meanwhile). A fresh volume (setup from 0) triggers a scrape on first start; the page answers 503 for `studios.json` until the first run has finished (about 30 minutes).
 
@@ -23,7 +23,7 @@ Plans are in `gympass/config.py`. `gympass/cities.json` has one place per German
 
 ## Share images
 
-`gympass/og.py` draws a 1200x630 PNG for every page on request (`/gympass/og/start.png`, `/gympass/og/<comparison>[/<city>].png`) from the current data. The font (Barlow Condensed, OFL) is loaded in the Dockerfile; for a local run put the two TTF files into `web/vendor/fonts/`.
+`gympass/og.py` draws a 1200x630 PNG for every page on request (`/gemeinsam-trainieren/og/start.png`, `/gemeinsam-trainieren/og/<comparison>[/<city>].png`) from the current data. The font (Barlow Condensed, OFL) is loaded in the Dockerfile; for a local run put the two TTF files into `web/vendor/fonts/`.
 
 ## Local run
 
@@ -33,6 +33,6 @@ python3 -m gympass run --data /tmp/gympass            # scrape + match (needs: p
 python3 -m gympass build --data /tmp/gympass          # only re-match existing raw data
 mkdir -p web/vendor && curl -so web/vendor/leaflet.js https://unpkg.com/leaflet@1.9.4/dist/leaflet.js \
   && curl -so web/vendor/leaflet.css https://unpkg.com/leaflet@1.9.4/dist/leaflet.css
-python3 -m gympass serve --data /tmp/gympass --no-refresh   # http://localhost:8080/gympass/
+python3 -m gympass serve --data /tmp/gympass --no-refresh   # http://localhost:8080/gemeinsam-trainieren/
 python3 -m unittest discover -s tests
 ```

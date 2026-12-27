@@ -38,15 +38,17 @@ jobs:
           docker run -d --name gp-test -p 8080:8080 -v /tmp/gp:/data gympass:test serve --no-refresh
           sleep 3
           check() { s=$(curl -s --path-as-is -o /dev/null -w "%{http_code}" "http://localhost:8080$1"); echo "$1 -> $s"; [ "$s" = "$2" ] || { docker logs gp-test; exit 1; }; }
-          check /gympass/healthz 200
-          check /gympass/ 200
-          check /gympass/app.js 200
-          check /gympass/vendor/leaflet.js 200
-          check /gympass/studios.json 503   # no data yet
-          check /gympass/sitemap.xml 503
-          check /gympass/x-vs-y/ 503
-          check /gympass/og/start.png 503
-          check /gympass/../etc/passwd 404
+          check /gemeinsam-trainieren/healthz 200
+          check /gemeinsam-trainieren/ 200
+          check /gemeinsam-trainieren/app.js 200
+          check /gemeinsam-trainieren/vendor/leaflet.js 200
+          check /gemeinsam-trainieren/studios.json 503   # no data yet
+          check /gemeinsam-trainieren/sitemap.xml 503
+          check /gemeinsam-trainieren/x-vs-y/ 503
+          check /gemeinsam-trainieren/og/start.png 503
+          check /gemeinsam-trainieren/../etc/passwd 404
+          check /gympass/ 301   # old address
+          check /gympass/x-vs-y/berlin/ 301
           docker rm -f gp-test
 
       - name: Login to GHCR

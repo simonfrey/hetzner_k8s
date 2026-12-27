@@ -1,4 +1,4 @@
-# simon-frey.com/gympass goes straight to the gympass service, not through
+# simon-frey.com/gemeinsam-trainieren goes straight to the gympass service, not through
 # nginx-cache: the app sets its own Cache-Control headers. Traefik prefers the
 # longer path, so this wins over the "/" rule of the simon-frey-com Ingress.
 # The certificate comes from that Ingress (same secret, same namespace), so
@@ -19,6 +19,15 @@ spec:
     - host: simon-frey.com
       http:
         paths:
+          - path: /gemeinsam-trainieren
+            pathType: Prefix
+            backend:
+              service:
+                name: gympass
+                port:
+                  number: 80
+          # Old address: the app answers with a permanent redirect. Keep it,
+          # the links are shared in many places.
           - path: /gympass
             pathType: Prefix
             backend:

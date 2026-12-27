@@ -183,9 +183,15 @@ func TestPreviews(t *testing.T) {
 	}
 	run("")
 	e.form("POST", "/checklists/"+p(l)+"/previews", "task_ids="+p(x.ID), 200, &q)
-	s.answer = "NONE"
+	s.answer = ""
 	if got := run(s.URL + "/long?2"); q.Queued != 1 || got.Summary != "Bees can count." { // the old one stays
 		t.Fatal(q, got)
+	}
+
+	s.answer = "NONE" // the description is better than nothing
+	e.add(l, s.URL+"/long?3", 0)
+	if got := run(s.URL + "/long?3"); !strings.HasPrefix(got.Summary, "A description") {
+		t.Fatalf("%+v", got)
 	}
 
 	// Links nobody has any more are forgotten, with their picture.
@@ -194,7 +200,7 @@ func TestPreviews(t *testing.T) {
 		t.Fatal(err)
 	}
 	keys, _ := e.a.blobs.List(context.Background(), "previews/")
-	if count() != 3 || len(keys) != 2 {
+	if count() != 4 || len(keys) != 3 {
 		t.Fatal(count(), keys)
 	}
 }

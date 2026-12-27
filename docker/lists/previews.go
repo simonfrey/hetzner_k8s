@@ -194,7 +194,11 @@ func (a *App) lookUp(ctx context.Context, link string) (*Preview, []byte) {
 		if p.Summary, err = a.summarize(ctx, pg); err != nil {
 			note("summary", err)
 		}
-	} else if len(pg.about) >= 40 {
+		if err != nil || a.llm.key == "" || a.llm.off { // left empty, so that fp tries again
+			return p, pic
+		}
+	}
+	if p.Summary == "" && len(pg.about) >= 40 {
 		p.Summary = shorten(pg.about, 300)
 	}
 	return p, pic

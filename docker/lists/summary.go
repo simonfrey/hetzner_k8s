@@ -63,7 +63,7 @@ func (a *App) summarize(ctx context.Context, p *page) (string, error) {
 }
 
 func (l *llm) ask(ctx context.Context, model, text string) (string, error) {
-	body := mustJSON(map[string]any{"model": model, "temperature": 0.2, "max_tokens": 200, "messages": []map[string]string{
+	body := mustJSON(map[string]any{"model": model, "temperature": 0.2, "max_tokens": 200, "reasoning_effort": "none", "messages": []map[string]string{
 		{"role": "system", "content": summaryPrompt}, {"role": "user", "content": text}}})
 	for try := 1; ; try++ {
 		r, err := http.NewRequestWithContext(ctx, "POST", l.base+"/chat/completions", bytes.NewReader(body))
@@ -107,7 +107,7 @@ func (l *llm) ask(ctx context.Context, model, text string) (string, error) {
 				Out int `json:"completion_tokens"`
 			}
 		}
-		if err := json.Unmarshal(b, &v); err != nil || len(v.Choices) == 0 {
+		if err := json.Unmarshal(b, &v); err != nil || len(v.Choices) == 0 || v.Choices[0].Message.Content == "" {
 			return "", fmt.Errorf("%s: unusable answer", model)
 		}
 		log.Printf("summary by %s at %s: %d tokens in, %d out", model, who, v.Usage.In, v.Usage.Out)

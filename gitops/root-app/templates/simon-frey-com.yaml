@@ -141,5 +141,17 @@ spec:
   destination:
     server: https://kubernetes.default.svc
     namespace: simon-frey-com
-  {{- include "root-app.syncPolicy" . | nindent 2 }}
+  # Not the shared syncPolicy: it sets ServerSideApply=true, and together with
+  # ServerSideDiff=false ArgoCD 2.14 then fails with "terminatingReplicas: field
+  # not declared in schema" and never syncs. Plain apply uses the three-way diff.
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
 {{- end }}

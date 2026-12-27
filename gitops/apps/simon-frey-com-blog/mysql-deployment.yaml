@@ -27,6 +27,8 @@ spec:
       containers:
         - name: mysql
           image: mysql:8.0
+          # Statistics nobody reads here; they took a large part of ~420Mi.
+          args: ["--performance-schema=OFF"]
           ports:
             - containerPort: 3306
           env:
@@ -57,6 +59,9 @@ spec:
             requests:
               cpu: 100m
               memory: 512Mi
+            # Peak 533Mi with the performance schema still on (2026-12)
+            limits:
+              memory: 768Mi
       volumes:
         - name: mysql-data
           persistentVolumeClaim:

@@ -24,7 +24,7 @@ spec:
             cpu: 100m
             memory: 512Mi
           limits:
-            memory: 2Gi
+            memory: 1Gi
         env:
           - name: TZ
             value: UTC

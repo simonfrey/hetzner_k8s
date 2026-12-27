@@ -17,11 +17,17 @@ spec:
       valuesObject:
         deployment:
           kind: DaemonSet
+          # GOMEMLIMIT = 60% of the limit: collect garbage long before the hard
+          # limit, an OOM kill here takes every site down.
+          goMemLimitPercentage: 0.6
         # p95 153Mi (2026-12); had no requests, so the scheduler ignored it
         resources:
           requests:
             cpu: 50m
             memory: 192Mi
+          # Peak 611Mi without GOMEMLIMIT (2026-12)
+          limits:
+            memory: 768Mi
         tolerations:
           - key: node-role.kubernetes.io/control-plane
             operator: Exists

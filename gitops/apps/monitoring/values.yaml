@@ -12,13 +12,13 @@ vmsingle:
       resources:
         requests:
           storage: 10Gi
-    # p95 789Mi, peaks ~1.4Gi (2026-12): request real usage so the scheduler sees it
+    # p95 789Mi, peak ~900Mi (2026-12). Sizes its caches from the limit.
     resources:
       requests:
         cpu: 100m
         memory: 1Gi
       limits:
-        memory: 1536Mi
+        memory: 1152Mi
 
 # VMAgent (scrapes metrics, sends to VMSingle)
 vmagent:
@@ -74,6 +74,14 @@ grafana:
     limits:
       memory: 384Mi
       cpu: 500m
+  # Per sidecar (dashboards, datasources); peak 88Mi each (2026-12)
+  sidecar:
+    resources:
+      requests:
+        cpu: 10m
+        memory: 80Mi
+      limits:
+        memory: 192Mi
   defaultDashboardsEnabled: true
   defaultDashboardsTimezone: utc
   # Login required for everything

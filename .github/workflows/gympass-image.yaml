@@ -45,6 +45,7 @@ jobs:
           check /gympass/studios.json 503   # no data yet
           check /gympass/sitemap.xml 503
           check /gympass/x-vs-y/ 503
+          check /gympass/og/start.png 503
           check /gympass/../etc/passwd 404
           docker rm -f gp-test
 

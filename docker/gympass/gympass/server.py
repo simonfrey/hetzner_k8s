@@ -118,6 +118,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(p, "application/json", "public, max-age=3600", gz_path=p + ".gz")
         if rel == "sitemap.xml" or rel == "" or "." not in rel.rsplit("/", 1)[-1]:
             return self._page(rel)
+        if rel.startswith("og/"):
+            return self._image(rel)
         full = os.path.realpath(os.path.join(self.web_dir, rel))
         if not full.startswith(os.path.realpath(self.web_dir) + os.sep) or not os.path.isfile(full):
             return self._error(404, "Seite nicht gefunden")
@@ -128,6 +130,23 @@ class Handler(BaseHTTPRequestHandler):
         self._send(full, ctype, cache)
 
     do_HEAD = do_GET
+
+    def _image(self, rel):
+        """/gympass/og/start.png and /gympass/og/<comparison>[/<city>].png, drawn by og.py."""
+        m = re.fullmatch(r"og/([a-z0-9-]+(?:/[a-z0-9-]+)?)\.png", rel)
+        site = self.site() if m else None
+        if m and site is None:
+            return self._error(503, "Die Studiodaten werden gerade erstellt. Bitte in einer Stunde nochmal versuchen.")
+        png = site.image("" if m[1] == "start" else m[1]) if m else None
+        if png is None:
+            return self._error(404, "Seite nicht gefunden")
+        self.send_response(200)
+        self.send_header("Content-Type", "image/png")
+        self.send_header("Content-Length", str(len(png)))
+        self.send_header("Cache-Control", "public, max-age=86400")  # the URL has the data date as ?v=
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(png)
 
     def _page(self, rel):
         if rel != "sitemap.xml" and not re.fullmatch(r"[a-z0-9-]+(/[a-z0-9-]+)*/?|", rel):

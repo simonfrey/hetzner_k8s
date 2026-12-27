@@ -21,11 +21,15 @@ Plans are in `gympass/config.py`. `gympass/cities.json` has one place per German
 
 `gympass/match.py`: listings of different providers within 250 m become candidate pairs. Name similarity (folded umlauts, legal forms and city names removed, token and character similarity) plus distance decide `yes` / `no` / `ask`. `ask` pairs go in batches to the noirdoc LLM (`NOIRDOC_API_KEY`, OpenAI-compatible, model `NOIRDOC_MODEL`). Answers are cached in `/data/llm-cache.json`, so later runs only ask about new pairs. Clustering is greedy, strongest pair first, with at most one listing per provider in a venue.
 
+## Share images
+
+`gympass/og.py` draws a 1200x630 PNG for every page on request (`/gympass/og/start.png`, `/gympass/og/<comparison>[/<city>].png`) from the current data. The font (Barlow Condensed, OFL) is loaded in the Dockerfile; for a local run put the two TTF files into `web/vendor/fonts/`.
+
 ## Local run
 
 ```bash
 cd docker/gympass
-python3 -m gympass run --data /tmp/gympass            # scrape + match (needs: pip install cryptography)
+python3 -m gympass run --data /tmp/gympass            # scrape + match (needs: pip install cryptography pillow)
 python3 -m gympass build --data /tmp/gympass          # only re-match existing raw data
 mkdir -p web/vendor && curl -so web/vendor/leaflet.js https://unpkg.com/leaflet@1.9.4/dist/leaflet.js \
   && curl -so web/vendor/leaflet.css https://unpkg.com/leaflet@1.9.4/dist/leaflet.css

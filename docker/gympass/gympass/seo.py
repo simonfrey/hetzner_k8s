@@ -11,17 +11,20 @@ numbers from studios.json, so the content is crawlable without JavaScript.
 """
 import json
 import os
-import re
-from collections import Counter
+import threading
+from collections import Counter, OrderedDict
 from html import escape
 from itertools import combinations
 
+from . import og
+from .config import GERMANY
 from .util import slug
 
 BASE_URL = os.environ.get("GYMPASS_BASE_URL", "https://simon-frey.com/gympass")
 MIN_CITY = 10  # fewer shared studios in a city: no page of its own (would be thin)
 SITE_NAME = "Gemeinsam trainieren"
 
+MAX_IMAGES = 150  # share images kept in memory, about 60 KB each
 MAX_CHIPS = 40  # city links per comparison page; the sitemap has all of them
 
 
@@ -48,6 +51,8 @@ class Site:
     def __init__(self, doc, template):
         self.doc = doc
         self.template = template
+        self._images = OrderedDict()
+        self._images_lock = threading.Lock()
         self.updated = (doc.get("generated_at") or "")[:10]
         self.cities = {c["id"]: c for c in doc["cities"]}
         self.passes = []  # standalone memberships with data
@@ -91,6 +96,39 @@ class Site:
             return None
         return 200, self._pair(pair, city)
 
+    def image(self, rel):
+        """Share image for the page at rel, or None if there is no such page."""
+        parts = [p for p in rel.strip("/").split("/") if p]
+        pair = self.pairs.get(parts[0]) if parts else None
+        city = self.cities.get(parts[1]) if len(parts) == 2 else None
+        if len(parts) > 2 or (parts and not pair) or (len(parts) == 2 and
+                                                      (not city or city["id"] not in pair["city_pages"])):
+            return None
+        key = "/".join(parts)
+        with self._images_lock:  # one at a time: drawing takes about half a second of CPU
+            if key not in self._images:
+                self._images[key] = self._draw(pair, city)
+                if len(self._images) > MAX_IMAGES:
+                    self._images.popitem(last=False)
+            self._images.move_to_end(key)
+            return self._images[key]
+
+    def _draw(self, pair, city):
+        def points(venues):
+            return [(v["lat"], v["lng"]) for v in venues if not city or v["c"] == city["id"]]
+
+        if not pair:
+            multi = [v for v in self.doc["venues"] if len(v["p"]) > 1]
+            return og.render(title=["Wo können wir zusammen trainieren?"], number=_n(len(self.doc["venues"])),
+                             caption="Studios in ganz Deutschland", bounds=GERMANY,
+                             back=points(self.doc["venues"]), front=points(multi))
+        front = points(pair["venues"])
+        caption = "gemeinsames Studio" if len(front) == 1 else "gemeinsame Studios"
+        either = [v for v in self.doc["venues"] if self._has(v, pair["a"]) or self._has(v, pair["b"])]
+        return og.render(title=[pair["a"]["label"], pair["b"]["label"]], number=_n(len(front)),
+                         caption=caption + (f" in {city['name']}" if city else " in Deutschland"),
+                         back=points(either), front=front, bounds=None if city else GERMANY)
+
     def sitemap(self):
         urls = [f"{BASE_URL}/"]
         for pair_slug, pair in sorted(self.pairs.items()):
@@ -123,6 +161,7 @@ class Site:
             "{{TITLE}}": escape(title),
             "{{DESCRIPTION}}": escape(description),
             "{{CANONICAL}}": escape(canonical),
+            "{{IMAGE}}": escape(f"{BASE_URL}/og/{canonical[len(BASE_URL):].strip('/') or 'start'}.png?v={self.updated}"),
             "{{HEADING}}": escape(heading),
             "{{INTRO}}": escape(intro),
             "{{PRESET}}": escape(preset),

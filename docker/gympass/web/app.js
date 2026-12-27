@@ -1,6 +1,6 @@
 "use strict";
 // State lives in the URL hash so a comparison can be shared:
-// #q=text&p=Du:usc.classic,wellpass.wellpass;Anna:wellhub.gold
+// #q=text&p=Du:usc.classic,wellpass.wellpass;Anna:wellhub.gold&m=52.52_13.405_12 (map centre and zoom)
 (function () {
   const PAGE = 100;
   const SHORT = { usc: "USC", wellpass: "Wellpass", wellhub: "Wellhub", epassi: "Epassi", classpass: "ClassPass" };
@@ -16,6 +16,9 @@
   let cityNames = {};
   let cityByName = new Map(); // lower-case name, with and without "(Bundesland)" -> city ids
   let results = []; // current matches, drawn by drawMarkers()
+  let linkView = null; // map position from the link, used once instead of zooming to the results
+  let fitsGermany = false; // last automatic zoom showed the whole country
+  let listFixed = false; // after a click on a list card, until the map is moved by hand
   let map = null, layer = null, lastFit = null;
   // Same breakpoint as style.css: below it the map and the list take turns.
   const desktop = matchMedia("(min-width: 900px) and (min-height: 560px)");
@@ -38,6 +41,10 @@
   function readHash() {
     const h = new URLSearchParams(location.hash.slice(1));
     state.q = h.get("q") || "";
+    const m = (h.get("m") || "").split("_").map(Number);
+    if (typeof L !== "undefined" && m.length === 3 && m.every(Number.isFinite) && L.latLngBounds(GERMANY).pad(0.05).contains([m[0], m[1]])) {
+      linkView = { center: [m[0], m[1]], zoom: Math.min(Math.max(m[2], 0), 19) };
+    }
     // URL hash > page preset (comparison pages) > last visit.
     const preset = document.body.dataset.preset || "";
     if (!h.get("q") && document.body.dataset.q && !h.get("p")) state.q = document.body.dataset.q;
@@ -59,7 +66,12 @@
     const h = new URLSearchParams();
     if (state.q) h.set("q", state.q);
     h.set("p", state.people.map((p) => clean(p.name) + ":" + p.passes.join(",")).join(";"));
-    history.replaceState(null, "", "#" + h.toString());
+    // Left out while all of Germany is shown: that fits every screen by itself.
+    if (map && !(fitsGermany && map.getZoom() <= map.getMinZoom())) {
+      const c = map.getCenter();
+      h.set("m", [c.lat.toFixed(4), c.lng.toFixed(4), map.getZoom()].join("_"));
+    }
+    try { history.replaceState(null, "", "#" + h.toString()); } catch (e) { /* Safari limits the number of calls */ }
     try { localStorage.setItem("gympass-people", JSON.stringify(state.people)); } catch (e) { /* ignore */ }
   }
 
@@ -181,6 +193,7 @@
     li.addEventListener("click", (ev) => {
       if (ev.target.closest("a")) return;
       if (!map || ev.target.closest(".leaflet-popup")) return;
+      listFixed = true;
       const at = [v.lat, v.lng], zoom = Math.max(map.getZoom(), 15);
       if (!desktop.matches) {
         setView("map");
@@ -203,16 +216,30 @@
     $("#count-num").textContent = num(res.length);
     $("#count").textContent = head;
 
+    listFixed = false;
+    renderMap(res);
+    renderList();
+  }
+
+  // Next to the map (desktop) the list only has the studios in the visible part of it.
+  function renderList() {
+    const beside = desktop.matches && map;
+    const view = beside && map.getBounds();
+    const res = beside ? results.filter((r) => view.contains([r.v.lat, r.v.lng])) : results;
+    $("#in-view").hidden = res.length === results.length;
+    $("#in-view").textContent = `${num(res.length)} von ${num(results.length)} im Kartenausschnitt`;
+
     const list = $("#list");
     list.textContent = "";
-    if (!res.length) list.append(el("li", { class: "empty", text: "Kein Studio passt für alle. Probiere einen höheren Tarif oder lösche die Suche." }));
+    if (!res.length && results.length) list.append(el("li", { class: "empty", text: "Kein Studio in diesem Kartenausschnitt. Verschiebe die Karte oder zoome heraus." }));
+    else if (!res.length) list.append(el("li", { class: "empty", text: "Kein Studio passt für alle. Probiere einen höheren Tarif oder lösche die Suche." }));
     res.slice(0, shown).forEach((r) => list.append(venueItem(r)));
     $("#more").hidden = res.length <= shown;
     $("#more").textContent = `Mehr anzeigen (noch ${num(res.length - shown)})`;
-    renderMap(res);
   }
 
   function renderMap(res) {
+    results = res;
     if (typeof L === "undefined") return;
     if (!map) {
       map = L.map("map", {
@@ -220,7 +247,14 @@
       });
       limitZoom();
       map.fitBounds(GERMANY);
-      map.on("moveend", drawMarkers);
+      map.on("moveend", () => {
+        drawMarkers();
+        writeHash();
+        if (desktop.matches && !listFixed) { shown = PAGE; renderList(); }
+      });
+      for (const e of ["pointerdown", "wheel", "keydown"]) {
+        map.getContainer().addEventListener(e, () => { listFixed = false; }, { capture: true, passive: true });
+      }
       L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
         maxZoom: 19,
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
@@ -233,7 +267,6 @@
       // Keep the tiles filling the box when the layout changes size.
       if (window.ResizeObserver) new ResizeObserver(() => { map.invalidateSize(); limitZoom(); }).observe(document.getElementById("map"));
     }
-    results = res;
     // Zoom to the matches whenever the result set changes (not on every name edit).
     const sig = res.length + ":" + (res[0] ? res[0].v.n : "");
     const same = sig === lastFit;
@@ -249,8 +282,11 @@
       const fit = top && n >= 0.8 * res.length ? res.filter((r) => r.v.c === top).map((r) => [r.v.lat, r.v.lng]) : pts;
       const b = fit.length ? L.latLngBounds(fit) : null;
       // Results all over the country (or none): the whole of Germany.
-      if (!b || b.getNorth() - b.getSouth() > 6) map.fitBounds(GERMANY, { animate: false });
+      fitsGermany = !b || b.getNorth() - b.getSouth() > 6;
+      if (linkView) map.setView(linkView.center, Math.max(linkView.zoom, map.getMinZoom()), { animate: false });
+      else if (fitsGermany) map.fitBounds(GERMANY, { animate: false });
       else map.fitBounds(b, { padding: [24, 24], maxZoom: 15, animate: false });
+      linkView = null;
     }
     drawMarkers();
   }
@@ -314,7 +350,7 @@
   }));
 
   // ---- boot ----------------------------------------------------------------------
-  $("#more").addEventListener("click", () => { shown += PAGE; renderResults(false); });
+  $("#more").addEventListener("click", () => { shown += PAGE; renderList(); });
   $("#add-person").addEventListener("click", () => {
     state.people.push({ name: "Person " + (state.people.length + 1), passes: [] });
     renderPeople(); update();
@@ -326,6 +362,11 @@
     try { await navigator.clipboard.writeText(location.href); $("#share-msg").textContent = "Link kopiert."; }
     catch (e) { $("#share-msg").textContent = "Kopiere die Adresse aus der Adresszeile."; }
   });
+
+  desktop.addEventListener("change", () => { if (data) renderList(); });
+
+  // Another link pasted into the same tab (our own changes don't fire this event).
+  addEventListener("hashchange", () => location.reload());
 
   readHash();
   fetch("/gympass/studios.json").then((r) => {

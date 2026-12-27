@@ -145,6 +145,7 @@ input:hover, select:hover { border-color: var(--line); }
   background-repeat: no-repeat;
 }
 @media (min-width: 900px) and (min-height: 560px) { .list-col .search { position: sticky; top: var(--s3); z-index: 2; background: var(--paper); padding-bottom: var(--s1); margin-bottom: var(--s1); } }
+#in-view { margin: 0 0 var(--s2); font-size: var(--t-sm); font-weight: 600; color: var(--ink-2); }
 #list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s1); }
 .venue { background: var(--grey); border-radius: 0; padding: var(--s2) var(--s3); cursor: pointer; transition: background .12s; }
 .venue:hover { background: var(--grey-hover); }

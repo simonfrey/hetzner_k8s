@@ -12,7 +12,14 @@
 <meta property="og:title" content="{{TITLE}}">
 <meta property="og:description" content="{{DESCRIPTION}}">
 <meta property="og:url" content="{{CANONICAL}}">
-<meta name="twitter:card" content="summary">
+<meta property="og:site_name" content="Gemeinsam trainieren">
+<meta property="og:image" content="{{IMAGE}}">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="{{TITLE}}">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="{{IMAGE}}">
 <link rel="sitemap" type="application/xml" href="/gympass/sitemap.xml">
 <link rel="stylesheet" href="/gympass/vendor/leaflet.css">
 <link rel="stylesheet" href="/gympass/style.css">
@@ -49,6 +56,7 @@
         <div class="search">
           <input id="q" type="search" placeholder="Studio, Straße oder Stadt suchen" autocomplete="off" aria-label="Studios suchen">
         </div>
+        <p id="in-view" aria-live="polite" hidden></p>
         <ol id="list"></ol>
         <button type="button" id="more" class="pill dark wide" hidden>Mehr anzeigen</button>
       </div>

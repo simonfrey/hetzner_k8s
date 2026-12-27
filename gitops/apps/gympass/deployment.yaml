@@ -25,7 +25,7 @@ spec:
         # The image is :latest with imagePullPolicy Always. ArgoCD Image Updater
         # can't update plain-manifest apps, so a deploy sets this to the commit
         # whose image should run (after its build finished) to restart the pod.
-        gympass/image-commit: "2e12591"
+        gympass/image-commit: "5578d96"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -65,8 +65,9 @@ spec:
               memory: 256Mi
             limits:
               # The Wellpass response (~16 MB JSON, 18k gyms) is parsed in one go.
-              # Peak 355Mi during a full nationwide reload (2026-12)
-              memory: 512Mi
+              # Peak 355Mi during a full nationwide reload (2026-12), before Wellhub
+              # grew from 3.7k to 15.5k studios.
+              memory: 640Mi
           readinessProbe:
             httpGet:
               path: /gympass/healthz

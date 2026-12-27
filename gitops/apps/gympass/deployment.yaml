@@ -65,8 +65,7 @@ spec:
               memory: 256Mi
             limits:
               # The Wellpass response (~16 MB JSON, 18k gyms) is parsed in one go.
-              # Peak 355Mi during a full nationwide reload (2026-12), before Wellhub
-              # grew from 3.7k to 15.5k studios.
+              # Peak 505Mi while rebuilding with all 63k listings (2026-12).
               memory: 640Mi
           readinessProbe:
             httpGet:

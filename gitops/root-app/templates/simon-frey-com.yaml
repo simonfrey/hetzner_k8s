@@ -7,6 +7,9 @@ metadata:
   namespace: argocd
   annotations:
     argocd.argoproj.io/sync-wave: "3"
+    # Same problem as gympass below: server-side diff reported "Synced" while a
+    # new memory limit was missing in the cluster.
+    argocd.argoproj.io/compare-options: ServerSideDiff=false
   finalizers:
     - resources-finalizer.argocd.argoproj.io
 spec:
@@ -18,7 +21,17 @@ spec:
   destination:
     server: https://kubernetes.default.svc
     namespace: simon-frey-com
-  {{- include "root-app.syncPolicy" . | nindent 2 }}
+  # Without ServerSideApply, see gympass below.
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: Application

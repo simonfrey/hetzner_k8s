@@ -124,7 +124,7 @@ spec:
                 {"capabilities": {
                   "file_upload": true, "file_context": true, "usage": true,
                   "vision": false, "web_search": false, "image_generation": false,
-                  "code_interpreter": false, "terminal": false, "memory": false,
+                  "code_interpreter": true, "terminal": false, "memory": false,
                   "citations": false, "status_updates": false, "builtin_tools": false
                 }}
             # Uploaded files go to the model as a whole, no embedding model needed
@@ -144,10 +144,18 @@ spec:
               value: "False"
             - name: ENABLE_PLUGINS
               value: "False"
+            # Code runs in the user's browser via Pyodide (WebAssembly), never
+            # in the cluster. Python only, fixed package set, no network/raw
+            # sockets. Both engines default to pyodide; set explicitly so a
+            # later switch to a server engine is a deliberate, visible change.
             - name: ENABLE_CODE_EXECUTION
-              value: "False"
+              value: "True"
+            - name: CODE_EXECUTION_ENGINE
+              value: pyodide
             - name: ENABLE_CODE_INTERPRETER
-              value: "False"
+              value: "True"
+            - name: CODE_INTERPRETER_ENGINE
+              value: pyodide
             - name: ENABLE_WEB_SEARCH
               value: "False"
             - name: ENABLE_IMAGE_GENERATION
@@ -197,7 +205,7 @@ spec:
             - name: USER_PERMISSIONS_FEATURES_IMAGE_GENERATION
               value: "False"
             - name: USER_PERMISSIONS_FEATURES_CODE_INTERPRETER
-              value: "False"
+              value: "True"
             - name: USER_PERMISSIONS_FEATURES_NOTES
               value: "False"
             - name: USER_PERMISSIONS_FEATURES_MEMORIES

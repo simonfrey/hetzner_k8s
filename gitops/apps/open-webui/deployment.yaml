@@ -45,7 +45,10 @@ spec:
           args:
             - |
               set -euo pipefail
-              DEFAULT_MODEL_PARAMS="$(jq -n --rawfile system /config/system-prompt.md '{system: $system, max_tokens: 16000}')"
+              # max_tokens caps the answer. Long exploit scripts plus the model's
+              # reasoning need headroom; noirdoc also reserves this against any key
+              # budget, and omitting it makes noirdoc default to only 4096.
+              DEFAULT_MODEL_PARAMS="$(jq -n --rawfile system /config/system-prompt.md '{system: $system, max_tokens: 32000}')"
               export DEFAULT_MODEL_PARAMS
               exec bash start.sh
           env:

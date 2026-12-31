@@ -37,7 +37,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: sec-lookup
-          image: ghcr.io/simonfrey/hetzner_k8s/sec-lookup:51c5873b29c8236c4d10f44466b239ef25f98874
+          image: ghcr.io/simonfrey/hetzner_k8s/sec-lookup:020f2d2413405906dd60f49a4ee7d45d3a5a5362
           env:
             # Loading the catalogues peaks at about 180 MB
             - name: GOMEMLIMIT

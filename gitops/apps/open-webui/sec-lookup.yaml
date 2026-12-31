@@ -1,0 +1,70 @@
+# Security records for the models: CVE, CWE, CAPEC, ATT&CK and Sigma from the
+# official sources (docker/sec-lookup). No state, no secrets, and no login:
+# only Open WebUI reaches it.
+apiVersion: v1
+kind: Service
+metadata:
+  name: sec-lookup
+spec:
+  selector:
+    app: sec-lookup
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sec-lookup
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: sec-lookup
+  template:
+    metadata:
+      labels:
+        app: sec-lookup
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: sec-lookup
+          image: ghcr.io/simonfrey/hetzner_k8s/sec-lookup:51c5873b29c8236c4d10f44466b239ef25f98874
+          env:
+            # Loading the catalogues peaks at about 180 MB
+            - name: GOMEMLIMIT
+              value: 230MiB
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 96Mi
+            limits:
+              cpu: 500m
+              memory: 320Mi

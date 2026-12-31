@@ -1,4 +1,5 @@
-"""Create the restricted daily account and the shared knowledge.
+"""Create the restricted daily account and the shared knowledge, and give the
+models their tools.
 
 Runs after every sync and changes only what is missing, so documents and
 settings that the admin has added stay as they are.
@@ -12,6 +13,7 @@ import urllib.request
 
 BASE = "http://open-webui:8080/api"
 KNOWLEDGE = "Security Knowledge"
+LOOKUP = "server:security"  # TOOL_SERVER_CONNECTIONS in deployment.yaml
 EVERYONE_READS = [{"principal_type": "user", "principal_id": "*", "permission": "read"}]
 
 
@@ -64,7 +66,7 @@ def shared_knowledge(token):
 
 
 def attach(knowledge_id, token):
-    """Attach the collection to every model from noirdoc.
+    """Attach the collection and the lookup tools to every model from noirdoc.
 
     An entry with the same id as the model adds to it, so the picker shows no
     extra models. Everything that is not set here comes from the defaults in
@@ -80,17 +82,22 @@ def attach(knowledge_id, token):
         if status == 404:
             need("Attaching to " + model["id"], call("/v1/models/create", {
                 "id": model["id"], "name": model["name"], "base_model_id": None, "params": {},
-                "meta": {"knowledge": [entry]}, "access_grants": EVERYONE_READS,
+                "meta": {"knowledge": [entry], "toolIds": [LOOKUP]}, "access_grants": EVERYONE_READS,
             }, token))
             print("Attached to", model["id"])
             continue
         if status != 200 or not row:
             sys.exit(f"Reading {model['id']} failed with status {status}.")
         attached = row["meta"].get("knowledge") or []
-        if any(k.get("id") == knowledge_id for k in attached):
+        tools = row["meta"].get("toolIds") or []
+        has_knowledge = any(k.get("id") == knowledge_id for k in attached)
+        if has_knowledge and LOOKUP in tools:
             print("Already attached to", model["id"])
             continue
-        row["meta"]["knowledge"] = attached + [entry]
+        if not has_knowledge:
+            row["meta"]["knowledge"] = attached + [entry]
+        if LOOKUP not in tools:
+            row["meta"]["toolIds"] = tools + [LOOKUP]
         fields = ("id", "name", "base_model_id", "params", "meta", "access_grants", "is_active")
         need("Attaching to " + model["id"], call("/v1/models/model/update", {f: row[f] for f in fields if f in row}, token))
         print("Attached to", model["id"])

@@ -196,8 +196,30 @@ spec:
             # Everything that is not chat is off
             - name: ENABLE_OLLAMA_API
               value: "False"
+            # Tool servers need the plugin switch. Python tools and functions,
+            # which would run inside this pod, stay off.
             - name: ENABLE_PLUGINS
+              value: "True"
+            - name: ENABLE_TOOLS
               value: "False"
+            - name: ENABLE_FUNCTIONS
+              value: "False"
+            # Lookup of CVE, CWE, CAPEC, ATT&CK and Sigma (sec-lookup.yaml).
+            # config/setup.py gives it to the models.
+            - name: TOOL_SERVER_CONNECTIONS
+              value: |
+                [{
+                  "type": "openapi",
+                  "url": "http://sec-lookup:8080",
+                  "path": "openapi.json",
+                  "auth_type": "none",
+                  "key": "",
+                  "info": {"id": "security", "name": "Security records",
+                           "description": "CVE, CWE, CAPEC, ATT&CK and Sigma from the official sources"},
+                  "config": {"enable": true, "access_grants": [
+                    {"principal_type": "user", "principal_id": "*", "permission": "read"}
+                  ]}
+                }]
             # Code runs in the user's browser via Pyodide (WebAssembly), never
             # in the cluster. Python only, fixed package set, no network/raw
             # sockets. Both engines default to pyodide; set explicitly so a

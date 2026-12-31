@@ -20,12 +20,13 @@ var officialSources = sources{
 	CAPEC:  "https://capec.mitre.org/data/xml/capec_latest.xml",
 	Attack: "https://raw.githubusercontent.com/mitre-attack/attack-stix-data/master/enterprise-attack/enterprise-attack.json",
 	Sigma:  "https://github.com/SigmaHQ/sigma/releases/latest/download/sigma_all_rules.zip",
-	KEV:    "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json",
+	// The official mirror: www.cisa.gov refuses requests from data centres.
+	KEV: "https://raw.githubusercontent.com/cisagov/kev-data/HEAD/known_exploited_vulnerabilities.json",
 }
 
 const (
 	refreshEvery = 24 * time.Hour
-	retryAfter   = 2 * time.Minute
+	firstRetry   = 2 * time.Minute
 	maxDownload  = 200 << 20
 	userAgent    = "sec-lookup/1.0"
 )
@@ -35,6 +36,7 @@ const (
 type store struct {
 	src    sources
 	client *http.Client
+	due    map[string]time.Time // only used by refresh
 
 	mu         sync.RWMutex
 	cwe        map[string]*weakness
@@ -46,14 +48,17 @@ type store struct {
 }
 
 func newStore(src sources) *store {
-	return &store{src: src, client: &http.Client{Timeout: 3 * time.Minute}, loaded: map[string]string{}}
+	return &store{src: src, client: &http.Client{Timeout: 3 * time.Minute}, due: map[string]time.Time{}, loaded: map[string]string{}}
 }
 
 func (s *store) keepFresh(ctx context.Context) {
+	retry := firstRetry
 	for {
-		wait := refreshEvery
-		if !s.refresh(ctx) {
-			wait = retryAfter
+		wait := time.Hour // to look for catalogues that are due
+		if s.refresh(ctx) {
+			retry = firstRetry
+		} else {
+			wait, retry = retry, min(2*retry, time.Hour)
 		}
 		select {
 		case <-ctx.Done():
@@ -63,11 +68,12 @@ func (s *store) keepFresh(ctx context.Context) {
 	}
 }
 
-// refresh loads one catalogue after the other to keep the memory peak low.
+// refresh loads the catalogues that are due, one after the other to keep the
+// memory peak low. It reports whether all of them worked.
 func (s *store) refresh(ctx context.Context) bool {
 	ok := true
 	load := func(name, url string, use func([]byte) (int, func(), error)) {
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || time.Now().Before(s.due[name]) {
 			return
 		}
 		body, err := s.download(ctx, url)
@@ -84,6 +90,7 @@ func (s *store) refresh(ctx context.Context) bool {
 			ok = false
 			return
 		}
+		s.due[name] = time.Now().Add(refreshEvery)
 		s.mu.Lock()
 		set()
 		s.loaded[name] = fmt.Sprintf("%d entries, loaded %s", n, time.Now().UTC().Format("2006-01-02 15:04 UTC"))

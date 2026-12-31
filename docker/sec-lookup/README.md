@@ -14,7 +14,10 @@ reads `/openapi.json` and offers each operation as a tool.
 - CVEs are asked live and kept in memory for 6 hours. NVD allows 5 requests in
   30 seconds without a key; further ones wait.
 - The other catalogues are loaded at the start and once a day. If a download
-  fails, the old data stays and the next try is after 2 minutes.
+  fails, the old data stays and only that one is tried again, first after 2
+  minutes, then less often.
+- The CISA list comes from their GitHub mirror `cisagov/kev-data`, because
+  www.cisa.gov refuses requests from data centres.
 - Nothing is stored on disk and there are no secrets. `/healthz` shows what is
   loaded.
 - There is no login: only Open WebUI may reach it (NetworkPolicy).

@@ -436,7 +436,7 @@ type cveHit struct {
 	Published   string  `json:"published"`
 	Score       float64 `json:"cvss,omitempty"`
 	Severity    string  `json:"severity,omitempty"`
-	Exploited   bool    `json:"on_cisa_exploited_list"`
+	Exploited   *bool   `json:"on_cisa_exploited_list,omitempty"` // missing: unknown
 	Description string  `json:"description"`
 }
 
@@ -486,7 +486,7 @@ func (s *server) searchCVEs(ctx context.Context, q cveSearch) (*cveList, error) 
 			continue
 		}
 		s.addLocal(r)
-		h := cveHit{ID: r.ID, Published: r.Published, Exploited: r.Exploited != nil, Description: shorten(r.Description, 300)}
+		h := cveHit{ID: r.ID, Published: r.Published, Exploited: r.KnownInWild, Description: shorten(r.Description, 300)}
 		if len(r.Scores) > 0 {
 			h.Score, h.Severity = r.Scores[0].Score, r.Scores[0].Severity
 		}

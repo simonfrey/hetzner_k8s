@@ -179,6 +179,51 @@ func TestFailedRefreshKeepsOldData(t *testing.T) {
 	}
 }
 
+// One broken source must not make the others load again.
+func TestRetryLoadsOnlyWhatFailed(t *testing.T) {
+	asked := map[string]int{}
+	net := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked[r.URL.Path]++
+		switch {
+		case r.URL.Path == "/capec":
+			io.WriteString(w, testCAPEC)
+		case r.URL.Path == "/kev" && asked["/kev"] > 1:
+			io.WriteString(w, testKEV)
+		default:
+			w.WriteHeader(403)
+		}
+	}))
+	defer net.Close()
+	s := newStore(sources{net.URL + "/x", net.URL + "/capec", net.URL + "/x", net.URL + "/x", net.URL + "/kev"})
+	for range 3 {
+		if s.refresh(context.Background()) {
+			t.Error("refresh should fail")
+		}
+	}
+	if asked["/capec"] != 1 || asked["/kev"] != 2 || len(s.kev) != 1 {
+		t.Errorf("asked %v, %d KEV entries", asked, len(s.kev))
+	}
+}
+
+// Without the CISA list the answer must not claim "not exploited".
+func TestUnknownExploitation(t *testing.T) {
+	s := &server{data: newStore(sources{})}
+	r := &cveRecord{ID: "CVE-2021-44228"}
+	if s.addLocal(r); r.KnownInWild != nil {
+		t.Error("should be unknown")
+	}
+	s.data.kev = map[string]kevEntry{"CVE-1": {}}
+	if s.addLocal(r); r.KnownInWild == nil || *r.KnownInWild {
+		t.Error("should be known as not listed")
+	}
+	if b, _ := json.Marshal(cveHit{}); strings.Contains(string(b), "exploited") {
+		t.Errorf("unknown is shown: %s", b)
+	}
+	if b, _ := json.Marshal(cveHit{Exploited: r.KnownInWild}); !strings.Contains(string(b), `"on_cisa_exploited_list":false`) {
+		t.Errorf("known is missing: %s", b)
+	}
+}
+
 func TestRateLimit(t *testing.T) {
 	c := newCVEClient()
 	for range cap(c.slots) {

@@ -1,0 +1,44 @@
+# Dedicated pgvector store for Open WebUI's RAG (Knowledge) feature, managed by
+# the Zalando postgres-operator — same pattern as langy-postgres.
+#
+# The "owui" user is a superuser ON THIS ISOLATED INSTANCE only: this cluster
+# serves Open WebUI and nothing else, and the superuser grant is what lets
+# Open WebUI run "CREATE EXTENSION IF NOT EXISTS vector" on first start. The
+# pgvector extension must exist in the Spilo image (recent Spilo-16 bundles it);
+# if a future image drops it, pin one that has it.
+#
+# The operator generates the password into the secret
+#   owui.openwebui-postgres.credentials.postgresql.acid.zalan.do
+# (keys: username, password). Nothing here or in git holds the password.
+apiVersion: acid.zalan.do/v1
+kind: postgresql
+metadata:
+  name: openwebui-postgres
+spec:
+  teamId: openwebui
+  volume:
+    size: 5Gi
+    storageClass: hcloud-volumes
+  numberOfInstances: 1
+  users:
+    owui:
+      - superuser
+      - createdb
+  databases:
+    owui: owui
+  patroni:
+    pg_hba:
+      - local   all all trust
+      - hostssl all all 0.0.0.0/0 md5
+      - host    all all 0.0.0.0/0 md5
+      - hostssl all all ::/0 md5
+      - host    all all ::/0 md5
+  postgresql:
+    version: "16"
+    parameters: {}
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 512Mi

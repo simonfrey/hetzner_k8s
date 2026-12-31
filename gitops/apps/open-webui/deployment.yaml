@@ -50,6 +50,11 @@ spec:
               # budget, and omitting it makes noirdoc default to only 4096.
               DEFAULT_MODEL_PARAMS="$(jq -n --rawfile system /config/system-prompt.md '{system: $system, max_tokens: 32000}')"
               export DEFAULT_MODEL_PARAMS
+              # pgvector wants a single DSN; assemble it from the operator-
+              # generated secret (PGUSER/PGPASSWORD) so the password never
+              # appears in the manifest. The operator's passwords are
+              # alphanumeric, so no URL-encoding is needed.
+              export PGVECTOR_DB_URL="postgresql://${PGUSER}:${PGPASSWORD}@openwebui-postgres:5432/owui?sslmode=require"
               exec bash start.sh
           env:
             - name: HOME
@@ -127,9 +132,62 @@ spec:
                   "code_interpreter": true, "terminal": false, "memory": false,
                   "citations": false, "status_updates": false, "builtin_tools": false
                 }}
-            # Uploaded files go to the model as a whole, no embedding model needed
+            # RAG is on: the Knowledge feature needs embedding + retrieval, so
+            # this bypass is off. Side effect: ad-hoc files dropped into a chat
+            # are now retrieved by relevance instead of injected whole; the
+            # per-chat "full context" toggle still forces whole-file when wanted.
             - name: BYPASS_EMBEDDING_AND_RETRIEVAL
+              value: "False"
+
+            # --- RAG: vector store (dedicated pgvector, postgres.yaml) ---
+            - name: VECTOR_DB
+              value: pgvector
+            # PGVECTOR_DB_URL is built in the startup script above from these.
+            - name: PGUSER
+              valueFrom:
+                secretKeyRef:
+                  name: owui.openwebui-postgres.credentials.postgresql.acid.zalan.do
+                  key: username
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: owui.openwebui-postgres.credentials.postgresql.acid.zalan.do
+                  key: password
+
+            # --- RAG: embeddings via noirdoc (BAAI/bge-m3) ---
+            # Same open-weight model a local pod would run, so no quality loss
+            # and no extra RAM. Chunks and queries leave the cluster per call,
+            # like chat already does; Shield stays off (header below is per the
+            # OpenAI connection, which the RAG client does not reuse, so the key
+            # is passed again here).
+            - name: RAG_EMBEDDING_ENGINE
+              value: openai
+            - name: RAG_EMBEDDING_MODEL
+              value: BAAI/bge-m3
+            - name: RAG_OPENAI_API_BASE_URL
+              value: https://api.noirdoc.de/v1
+            - name: RAG_OPENAI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: open-webui-secrets
+                  key: noirdoc-api-key
+
+            # --- RAG: hybrid search + external reranker via noirdoc ---
+            # BM25 + vector candidates, reranked by Qwen3-Reranker-4B over
+            # noirdoc's /v1/rerank (Cohere/Jina-style, which Open WebUI speaks).
+            - name: ENABLE_RAG_HYBRID_SEARCH
               value: "True"
+            - name: RAG_RERANKING_ENGINE
+              value: external
+            - name: RAG_EXTERNAL_RERANKER_URL
+              value: https://api.noirdoc.de/v1/rerank
+            - name: RAG_EXTERNAL_RERANKER_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: open-webui-secrets
+                  key: noirdoc-api-key
+            - name: RAG_RERANKING_MODEL
+              value: Qwen/Qwen3-Reranker-4B
 
             # Documents are read by Tika (tika.yaml); the gate allows 50 MB too
             - name: CONTENT_EXTRACTION_ENGINE

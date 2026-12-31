@@ -51,6 +51,13 @@ spec:
       ports:
         - port: 9998
           protocol: TCP
+    - to:
+        - podSelector:
+            matchLabels:
+              cluster-name: openwebui-postgres
+      ports:
+        - port: 5432
+          protocol: TCP
 ---
 # Tika opens untrusted files, so it reaches nothing itself.
 apiVersion: networking.k8s.io/v1
@@ -70,3 +77,29 @@ spec:
       ports:
         - port: 9998
           protocol: TCP
+---
+# The pgvector store: reachable on 5432 only from Open WebUI. The
+# postgres-operator namespace keeps full access so it can bootstrap and manage
+# the cluster (role/db creation, Patroni). Egress is left unrestricted here so
+# Patroni can still reach the Kubernetes API and DNS.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: openwebui-postgres
+spec:
+  podSelector:
+    matchLabels:
+      cluster-name: openwebui-postgres
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: open-webui
+      ports:
+        - port: 5432
+          protocol: TCP
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: postgres-operator

@@ -1,0 +1,89 @@
+# Reads uploaded documents (PDF, Office, e-mail, ...) for Open WebUI, whose slim
+# image only reads plain text. Finds the type from the content, so files
+# without an extension work too.
+apiVersion: v1
+kind: Service
+metadata:
+  name: tika
+spec:
+  selector:
+    app: tika
+  ports:
+    - name: http
+      port: 9998
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tika
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: tika
+  template:
+    metadata:
+      labels:
+        app: tika
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 35002
+        runAsGroup: 35002
+        fsGroup: 35002
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: tika
+          # "full" has Tesseract for scanned pages. 3.x: Open WebUI needs
+          # TIKA_SERVER_VERSION=4 for the API of Tika 4.
+          image: apache/tika:3.4.0.0-full
+          env:
+            - name: JAVA_TOOL_OPTIONS
+              value: -Xmx512m
+          ports:
+            - name: http
+              containerPort: 9998
+          startupProbe:
+            httpGet:
+              path: /tika
+              port: http
+            periodSeconds: 5
+            failureThreshold: 36
+          readinessProbe:
+            httpGet:
+              path: /tika
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /tika
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 6
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: 20m
+              memory: 384Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 1Gi

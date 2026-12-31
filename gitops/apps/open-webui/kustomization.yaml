@@ -9,6 +9,7 @@ resources:
   - networkpolicy.yaml
   - pvc.yaml
   - setup-job.yaml
+  - tika.yaml
 # The names get a hash of the content, so a change restarts the pods.
 configMapGenerator:
   - name: system-prompt

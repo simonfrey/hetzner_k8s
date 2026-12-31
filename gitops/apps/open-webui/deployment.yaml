@@ -128,6 +128,14 @@ spec:
             - name: BYPASS_EMBEDDING_AND_RETRIEVAL
               value: "True"
 
+            # Documents are read by Tika (tika.yaml); the gate allows 50 MB too
+            - name: CONTENT_EXTRACTION_ENGINE
+              value: tika
+            - name: TIKA_SERVER_URL
+              value: http://tika:9998
+            - name: RAG_FILE_MAX_SIZE
+              value: "50"
+
             # Everything that is not chat is off
             - name: ENABLE_OLLAMA_API
               value: "False"

@@ -1,5 +1,5 @@
 # Only the gate (and the setup job) reach Open WebUI. Open WebUI itself reaches
-# DNS and the public internet on 443, but nothing in the cluster.
+# DNS, Tika and the public internet on 443, but nothing else in the cluster.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -43,4 +43,30 @@ spec:
               - 192.168.0.0/16
       ports:
         - port: 443
+          protocol: TCP
+    - to:
+        - podSelector:
+            matchLabels:
+              app: tika
+      ports:
+        - port: 9998
+          protocol: TCP
+---
+# Tika opens untrusted files, so it reaches nothing itself.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: tika
+spec:
+  podSelector:
+    matchLabels:
+      app: tika
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: open-webui
+      ports:
+        - port: 9998
           protocol: TCP

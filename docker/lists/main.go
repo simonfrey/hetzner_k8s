@@ -107,6 +107,11 @@ func serve() error {
 		go func() { log.Fatal(p.ListenAndServe()) }()
 	}
 
+	if addr := os.Getenv("LISTS_READER_ADDR"); addr != "" {
+		p := &http.Server{Addr: addr, Handler: app.reader(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: time.Minute}
+		go func() { log.Fatal(p.ListenAndServe()) }()
+	}
+
 	srv := &http.Server{Addr: env("LISTS_ADDR", ":8080"), Handler: app.handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 	go func() {
 		<-ctx.Done()

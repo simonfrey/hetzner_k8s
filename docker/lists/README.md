@@ -80,6 +80,12 @@ Only models hosted in Germany are used: Mistral Small on IONOS, then Gemma on AK
 
 Chrome has no access to the network except through a proxy in this app (`LISTS_PROXY_ADDR`), which allows only public addresses on ports 80 and 443. The image is pinned; update it from time to time.
 
+## Page reader for other apps
+
+`reader.go` gives the text of web pages to other apps in the cluster, so that this Chrome is the only one they need. Open WebUI uses it as its "external web loader": `POST /read` with `{"urls": [...]}`. The server reads the page itself; Chrome is used only if there is hardly any text without scripts, for one page at a time. The same limits apply: public addresses on ports 80 and 443.
+
+It has its own port (`LISTS_READER_ADDR`) without a login. The network policy in `gitops/apps/lists/chrome.yaml` lets only Open WebUI in. It reads nothing from the lists.
+
 ## Staying signed in
 
 A browser stays signed in until it has not been used for 400 days (the most that browsers allow). A new `LISTS_PASSWORD` signs out all browsers at the next start; API keys stay valid.

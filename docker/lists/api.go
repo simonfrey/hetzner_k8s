@@ -38,6 +38,7 @@ type App struct {
 
 	previews chan struct{} // wakes previewLoop
 	chrome   string        // host:port of its DevTools, empty = none
+	reading  chan struct{} // the reader is using Chrome
 	llm      *llm
 }
 
@@ -55,7 +56,7 @@ func newApp(st *Store, blobs Blobs) *App {
 	return &App{st: st, blobs: blobs, static: static, wake: make(chan struct{}, 1), fails: map[string]*failure{},
 		running: map[string]bool{}, version: hex.EncodeToString(h.Sum(nil))[:16],
 		titles: make(chan titleJob, 5000), fetch: newFetcher(),
-		previews: make(chan struct{}, 1), chrome: env("CHROME_ADDR", ""), llm: newLLM()}
+		previews: make(chan struct{}, 1), reading: make(chan struct{}, 1), chrome: env("CHROME_ADDR", ""), llm: newLLM()}
 }
 
 const (

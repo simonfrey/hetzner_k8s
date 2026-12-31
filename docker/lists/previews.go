@@ -218,6 +218,11 @@ type page struct {
 	lang                      string // as the page declares it, e.g. de
 	picture                   []byte // the link is a picture itself
 	final                     bool   // Chrome would not find more
+
+	// For the reader only.
+	doc   *html.Node
+	base  *url.URL
+	plain string // a text file
 }
 
 func (a *App) get(ctx context.Context, address, accept string) (*http.Response, error) {
@@ -256,7 +261,7 @@ func (a *App) loadPage(ctx context.Context, link string) (*page, error) {
 		defer res.Body.Close()
 		return videoPage(res.Body)
 	}
-	res, err := a.get(ctx, link, "text/html,application/xhtml+xml,image/*;q=0.8")
+	res, err := a.get(ctx, link, "text/html,application/xhtml+xml,image/*;q=0.8,*/*;q=0.5")
 	if err != nil {
 		return nil, err
 	}
@@ -268,7 +273,15 @@ func (a *App) loadPage(ctx context.Context, link string) (*page, error) {
 		return &page{picture: pic, final: true}, err
 	}
 	if mt != "text/html" && mt != "application/xhtml+xml" {
-		return &page{final: true}, nil // a download
+		p := &page{final: true} // a download
+		if strings.HasPrefix(mt, "text/") || strings.HasSuffix(mt, "json") || strings.HasSuffix(mt, "xml") || strings.HasSuffix(mt, "yaml") {
+			b, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+			if err != nil {
+				return nil, err
+			}
+			p.plain = strings.ToValidUTF8(string(b), "")
+		}
+		return p, nil
 	}
 	r, err := charset.NewReader(io.LimitReader(res.Body, 3<<20), ct)
 	if err != nil {
@@ -336,7 +349,7 @@ func readPage(r io.Reader, asked, final *url.URL) (*page, error) {
 	if !reLang.MatchString(lang) {
 		lang = ""
 	}
-	p := &page{title: t, lang: lang, about: cleanTitle(first("og:description", "description", "twitter:description"))}
+	p := &page{doc: doc, base: final, title: t, lang: lang, about: cleanTitle(first("og:description", "description", "twitter:description"))}
 	if i := first("og:image:secure_url", "og:image", "og:image:url", "twitter:image", "twitter:image:src"); i != "" {
 		if iu, err := final.Parse(i); err == nil && (iu.Scheme == "http" || iu.Scheme == "https") {
 			p.image = iu.String()

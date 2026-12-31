@@ -1,5 +1,6 @@
 # Chrome for link previews: opens pages that show nothing without scripts and
-# takes the screenshots. Only lists uses it (docker/lists/chrome.go).
+# takes the screenshots. Only lists talks to it (docker/lists/chrome.go); Open
+# WebUI shares it through the page reader of lists (docker/lists/reader.go).
 #
 # It opens pages from the internet, so it is cut off: its only way out is the
 # proxy in lists, which allows public addresses on ports 80 and 443 only. The
@@ -154,7 +155,21 @@ spec:
         - port: 53
           protocol: TCP
 ---
-# The proxy is for Chrome only.
+# The page reader, for Open WebUI.
+apiVersion: v1
+kind: Service
+metadata:
+  name: lists-reader
+  namespace: lists
+spec:
+  selector:
+    app: lists
+  ports:
+    - name: reader
+      port: 8082
+      targetPort: reader
+---
+# The proxy is for Chrome only, the page reader for Open WebUI only.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -175,4 +190,14 @@ spec:
               app: chrome
       ports:
         - port: 8081
+          protocol: TCP
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: open-webui
+          podSelector:
+            matchLabels:
+              app: open-webui
+      ports:
+        - port: 8082
           protocol: TCP

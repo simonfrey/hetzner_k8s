@@ -1,5 +1,6 @@
 # Only the gate (and the setup job) reach Open WebUI. Open WebUI itself reaches
-# DNS, Tika and the public internet on 443, but nothing else in the cluster.
+# DNS, Tika, its Postgres, SearXNG, the page reader of lists and the public
+# internet on 80 and 443, but nothing else in the cluster.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -42,6 +43,8 @@ spec:
               - 172.16.0.0/12
               - 192.168.0.0/16
       ports:
+        - port: 80
+          protocol: TCP
         - port: 443
           protocol: TCP
     - to:
@@ -57,6 +60,69 @@ spec:
               cluster-name: openwebui-postgres
       ports:
         - port: 5432
+          protocol: TCP
+    - to:
+        - podSelector:
+            matchLabels:
+              app: searxng
+      ports:
+        - port: 8080
+          protocol: TCP
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: lists
+          podSelector:
+            matchLabels:
+              app: lists
+      ports:
+        - port: 8082
+          protocol: TCP
+---
+# SearXNG reaches the public internet only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: searxng
+spec:
+  podSelector:
+    matchLabels:
+      app: searxng
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: open-webui
+      ports:
+        - port: 8080
+          protocol: TCP
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 100.64.0.0/10
+              - 169.254.0.0/16
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+      ports:
+        - port: 80
+          protocol: TCP
+        - port: 443
           protocol: TCP
 ---
 # Tika opens untrusted files, so it reaches nothing itself.

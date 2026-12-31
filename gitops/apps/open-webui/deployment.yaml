@@ -124,13 +124,20 @@ spec:
             # Without this only the admin sees the models
             - name: BYPASS_MODEL_ACCESS_CONTROL
               value: "True"
+            # The models get tools for the shared knowledge (config/setup.py), the
+            # web and Python, and decide themselves when to use them. They can't
+            # read old chats: a web page could try to talk them into leaking those.
             - name: DEFAULT_MODEL_METADATA
               value: |
                 {"capabilities": {
                   "file_upload": true, "file_context": true, "usage": true,
-                  "vision": false, "web_search": false, "image_generation": false,
+                  "vision": false, "web_search": true, "image_generation": false,
                   "code_interpreter": true, "terminal": false, "memory": false,
-                  "citations": false, "status_updates": false, "builtin_tools": false
+                  "citations": false, "status_updates": false, "builtin_tools": true
+                },
+                "defaultFeatureIds": ["web_search", "code_interpreter"],
+                "builtinTools": {
+                  "chats": false, "user_input": false, "tasks": false, "skills": false, "tools": false
                 }}
             # RAG is on: the Knowledge feature needs embedding + retrieval, so
             # this bypass is off. Side effect: ad-hoc files dropped into a chat
@@ -203,8 +210,22 @@ spec:
               value: "True"
             - name: CODE_INTERPRETER_ENGINE
               value: pyodide
+            # Web: SearXNG searches (searxng.yaml). The lists app reads the pages,
+            # with its Chrome if a page needs scripts, so there is none here.
             - name: ENABLE_WEB_SEARCH
-              value: "False"
+              value: "True"
+            - name: WEB_SEARCH_ENGINE
+              value: searxng
+            - name: SEARXNG_QUERY_URL
+              value: http://searxng:8080/search
+            - name: WEB_SEARCH_RESULT_COUNT
+              value: "8"
+            - name: WEB_LOADER_ENGINE
+              value: external
+            - name: EXTERNAL_WEB_LOADER_URL
+              value: http://lists-reader.lists.svc.cluster.local:8082/read
+            - name: WEB_FETCH_MAX_CONTENT_LENGTH
+              value: "60000"
             - name: ENABLE_IMAGE_GENERATION
               value: "False"
             - name: ENABLE_IMAGE_EDIT
@@ -248,7 +269,7 @@ spec:
             - name: USER_PERMISSIONS_CHAT_VALVES
               value: "False"
             - name: USER_PERMISSIONS_FEATURES_WEB_SEARCH
-              value: "False"
+              value: "True"
             - name: USER_PERMISSIONS_FEATURES_IMAGE_GENERATION
               value: "False"
             - name: USER_PERMISSIONS_FEATURES_CODE_INTERPRETER

@@ -172,22 +172,11 @@ spec:
                   name: open-webui-secrets
                   key: noirdoc-api-key
 
-            # --- RAG: hybrid search + external reranker via noirdoc ---
-            # BM25 + vector candidates, reranked by Qwen3-Reranker-4B over
-            # noirdoc's /v1/rerank (Cohere/Jina-style, which Open WebUI speaks).
+            # --- RAG: hybrid search (keywords + vectors), no reranker ---
+            # Keywords help with exact names such as CVE numbers. noirdoc bills
+            # its reranker per request, several per message, so it stays off.
             - name: ENABLE_RAG_HYBRID_SEARCH
               value: "True"
-            - name: RAG_RERANKING_ENGINE
-              value: external
-            - name: RAG_EXTERNAL_RERANKER_URL
-              value: https://api.noirdoc.de/v1/rerank
-            - name: RAG_EXTERNAL_RERANKER_API_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: open-webui-secrets
-                  key: noirdoc-api-key
-            - name: RAG_RERANKING_MODEL
-              value: Qwen/Qwen3-Reranker-4B
 
             # Documents are read by Tika (tika.yaml); the gate allows 50 MB too
             - name: CONTENT_EXTRACTION_ENGINE

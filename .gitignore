@@ -57,3 +57,6 @@ temp/
 
 # Decision log: local only, it has too much internal detail for a public repo
 DECISIONS.md
+
+# Knowledge for Open WebUI: sources and guides stay local, only scripts are public
+/knowledge/

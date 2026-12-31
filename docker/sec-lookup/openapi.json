@@ -1,0 +1,245 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Security records",
+    "version": "1.0.0",
+    "description": "Official records: CVE, CWE, CAPEC, ATT&CK, Sigma."
+  },
+  "paths": {
+    "/cve": {
+      "get": {
+        "operationId": "lookup_cve",
+        "summary": "Get the official record of one CVE by its ID: description, CVSS, weaknesses, affected versions, CISA known-exploited status, EPSS exploitation probability and references",
+        "description": "Get the official record of one CVE by its ID: description, CVSS, weaknesses, affected versions, CISA known-exploited status, EPSS exploitation probability and references. Live from NVD, all years. Always use this when a CVE ID comes up.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "query",
+            "required": true,
+            "description": "CVE ID, for example CVE-2021-44228",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/cves": {
+      "get": {
+        "operationId": "search_cves",
+        "summary": "Find CVEs by words from their description, newest first",
+        "description": "Find CVEs by words from their description, newest first. Use it for questions such as which vulnerabilities a product has.",
+        "parameters": [
+          {
+            "name": "keywords",
+            "in": "query",
+            "required": true,
+            "description": "Product or few words, all must occur, for example: openssh. No version numbers.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "severity",
+            "in": "query",
+            "required": false,
+            "description": "Only this CVSS 3 severity",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "LOW",
+                "MEDIUM",
+                "HIGH",
+                "CRITICAL"
+              ]
+            }
+          },
+          {
+            "name": "year",
+            "in": "query",
+            "required": false,
+            "description": "Only CVE IDs of this year",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "exploited_only",
+            "in": "query",
+            "required": false,
+            "description": "Only CVEs on the CISA list of known exploited vulnerabilities",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Number of results, 1 to 30, normally 10",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/weakness": {
+      "get": {
+        "operationId": "lookup_weakness",
+        "summary": "Get a CWE weakness or CAPEC attack pattern by its ID: description, consequences, mitigations, detection and links between CWE and CAPEC",
+        "description": "Get a CWE weakness or CAPEC attack pattern by its ID: description, consequences, mitigations, detection and links between CWE and CAPEC. Words instead of an ID return a list of matching entries.",
+        "parameters": [
+          {
+            "name": "query",
+            "in": "query",
+            "required": true,
+            "description": "CWE-78, CAPEC-66 or words from the name",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/technique": {
+      "get": {
+        "operationId": "lookup_technique",
+        "summary": "Get a MITRE ATT&CK Enterprise technique by its ID: description, tactics, detection with log sources, mitigations, groups and software, and the number of Sigma rules",
+        "description": "Get a MITRE ATT&CK Enterprise technique by its ID: description, tactics, detection with log sources, mitigations, groups and software, and the number of Sigma rules. Words instead of an ID return a list of matching techniques.",
+        "parameters": [
+          {
+            "name": "query",
+            "in": "query",
+            "required": true,
+            "description": "T1558.003 or words from the name",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sigma": {
+      "get": {
+        "operationId": "search_sigma",
+        "summary": "Find official Sigma detection rules by words, ATT&CK technique or rule ID",
+        "description": "Find official Sigma detection rules by words, ATT&CK technique or rule ID. Three or fewer matches include the full YAML; otherwise search again for the ID of a rule.",
+        "parameters": [
+          {
+            "name": "query",
+            "in": "query",
+            "required": false,
+            "description": "Words that all occur in the rule, or a rule ID",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "technique",
+            "in": "query",
+            "required": false,
+            "description": "ATT&CK ID, for example T1059.001; includes its sub-techniques",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "product",
+            "in": "query",
+            "required": false,
+            "description": "Log source, for example windows, linux, aws",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "level",
+            "in": "query",
+            "required": false,
+            "description": "Lowest level to include",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "informational",
+                "low",
+                "medium",
+                "high",
+                "critical"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Number of results, 1 to 30, normally 10",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

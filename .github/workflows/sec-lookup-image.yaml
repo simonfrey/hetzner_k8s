@@ -1,0 +1,61 @@
+name: Security Lookup Image
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docker/sec-lookup/**"
+      - ".github/workflows/sec-lookup-image.yaml"
+  pull_request:
+    paths:
+      - "docker/sec-lookup/**"
+      - ".github/workflows/sec-lookup-image.yaml"
+  workflow_dispatch:
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      # The Dockerfile runs the unit tests during the build.
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: docker/sec-lookup
+          load: true
+          tags: sec-lookup:test
+
+      - name: Smoke test
+        run: |
+          set -euo pipefail
+          docker run -d --name sec-lookup-test --read-only -p 8080:8080 sec-lookup:test
+          sleep 3
+          check() { s=$(curl -s -o /dev/null -w "%{http_code}" "http://localhost:8080$1"); echo "$1 -> $s"; [ "$s" = "$2" ] || { docker logs sec-lookup-test; exit 1; }; }
+          check /healthz 200
+          check /openapi.json 200
+          check /cve 400
+          docker rm -f sec-lookup-test
+
+      - name: Login to GHCR
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push to GHCR
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/build-push-action@v6
+        with:
+          context: docker/sec-lookup
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository }}/sec-lookup:latest
+            ghcr.io/${{ github.repository }}/sec-lookup:${{ github.sha }}

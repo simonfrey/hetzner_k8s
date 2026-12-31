@@ -44,6 +44,23 @@ server {
         return 200 "ok\n";
     }
 
+    # Python for the chat (Pyodide). It runs in a sandboxed frame that gets no
+    # cookies, so these files are served without a login. They are public files
+    # of Open WebUI, the same for everyone. The path in proxy_pass matters: it
+    # sends the cleaned-up path, so "/api/..%2fpyodide/" can't get past the login.
+    # No gate cookie here either.
+    location ^~ /pyodide/ {
+        limit_except GET {
+            deny all;
+        }
+        proxy_pass http://open-webui:8080/pyodide/;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header Authorization "";
+        proxy_set_header Cookie "";
+        proxy_set_header Connection "";
+    }
+
     location / {
         limit_req zone=gate burst=20 nodelay;
         auth_basic $gate_realm;

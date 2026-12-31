@@ -244,6 +244,13 @@ variable "lists_noirdoc_api_key" {
   default     = ""
 }
 
+variable "open_webui_noirdoc_api_key" {
+  description = "noirdoc.de API key for Open WebUI (chat.tools.simon-frey.com). Empty: the chat has no working models."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
 variable "gympass_noirdoc_api_key" {
   description = "noirdoc.de API key for the gympass studio matcher (LLM for unclear matches). Empty: rule-based matching only."
   type        = string

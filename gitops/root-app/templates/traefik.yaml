@@ -68,6 +68,11 @@ spec:
             fields:
               headers:
                 defaultMode: keep
+                # Passwords and sessions do not belong in the log
+                names:
+                  Authorization: drop
+                  Cookie: drop
+                  Set-Cookie: drop
         experimental:
           plugins:
             rewritebody:

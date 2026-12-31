@@ -1,0 +1,242 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: open-webui
+spec:
+  selector:
+    app: open-webui
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: open-webui
+spec:
+  # Single replica: SQLite on a ReadWriteOnce volume.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: open-webui
+  template:
+    metadata:
+      labels:
+        app: open-webui
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        # Group 0 may write the static files that are refreshed at the start.
+        runAsGroup: 0
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: open-webui
+          # Slim: no local models (embeddings, Whisper), none are needed here.
+          image: ghcr.io/open-webui/open-webui:v0.13.0-slim
+          command: ["bash", "-c"]
+          args:
+            - |
+              set -euo pipefail
+              DEFAULT_MODEL_PARAMS="$(jq -n --rawfile system /config/system-prompt.md '{system: $system, max_tokens: 16000}')"
+              export DEFAULT_MODEL_PARAMS
+              exec bash start.sh
+          env:
+            - name: HOME
+              value: /tmp
+            # Settings come from here only; changes in the UI end at a restart.
+            - name: ENABLE_PERSISTENT_CONFIG
+              value: "False"
+            - name: WEBUI_URL
+              value: https://chat.tools.simon-frey.com
+            - name: CORS_ALLOW_ORIGIN
+              value: https://chat.tools.simon-frey.com
+            - name: WEBUI_SESSION_COOKIE_SECURE
+              value: "True"
+            - name: WEBUI_AUTH_COOKIE_SECURE
+              value: "True"
+            - name: WEBUI_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: open-webui-secrets
+                  key: secret-key
+
+            # Accounts: the admin is created at the first start, the daily
+            # account by setup-job.yaml.
+            - name: ENABLE_SIGNUP
+              value: "False"
+            - name: SHOW_ADMIN_DETAILS
+              value: "False"
+            - name: WEBUI_ADMIN_EMAIL
+              valueFrom:
+                secretKeyRef:
+                  name: open-webui-secrets
+                  key: admin-email
+            - name: WEBUI_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: open-webui-secrets
+                  key: admin-password
+
+            # Models: noirdoc picks the cheapest provider for each model itself.
+            # Shield would redact or block credentials and payloads in prompts.
+            - name: OPENAI_API_BASE_URL
+              value: https://api.noirdoc.de/v1
+            - name: OPENAI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: open-webui-secrets
+                  key: noirdoc-api-key
+            - name: OPENAI_API_CONFIGS
+              value: |
+                {"0": {
+                  "enable": true,
+                  "connection_type": "external",
+                  "headers": {"X-Noirdoc-Shield": "off"},
+                  "model_ids": [
+                    "deepseek-ai/DeepSeek-V4.1-Flash",
+                    "zai-org/GLM-5.3",
+                    "Qwen/Qwen3-Coder-Next"
+                  ]
+                }}
+            - name: DEFAULT_MODELS
+              value: deepseek-ai/DeepSeek-V4.1-Flash
+            - name: MODEL_ORDER_LIST
+              value: '["deepseek-ai/DeepSeek-V4.1-Flash", "zai-org/GLM-5.3", "Qwen/Qwen3-Coder-Next"]'
+            # Writes the chat titles
+            - name: TASK_MODEL_EXTERNAL
+              value: Qwen/Qwen3-Coder-Next
+            # Without this only the admin sees the models
+            - name: BYPASS_MODEL_ACCESS_CONTROL
+              value: "True"
+            - name: DEFAULT_MODEL_METADATA
+              value: |
+                {"capabilities": {
+                  "file_upload": true, "file_context": true, "usage": true,
+                  "vision": false, "web_search": false, "image_generation": false,
+                  "code_interpreter": false, "terminal": false, "memory": false,
+                  "citations": false, "status_updates": false, "builtin_tools": false
+                }}
+            # Uploaded files go to the model as a whole, no embedding model needed
+            - name: BYPASS_EMBEDDING_AND_RETRIEVAL
+              value: "True"
+
+            # Everything that is not chat is off
+            - name: ENABLE_OLLAMA_API
+              value: "False"
+            - name: ENABLE_PLUGINS
+              value: "False"
+            - name: ENABLE_CODE_EXECUTION
+              value: "False"
+            - name: ENABLE_CODE_INTERPRETER
+              value: "False"
+            - name: ENABLE_WEB_SEARCH
+              value: "False"
+            - name: ENABLE_IMAGE_GENERATION
+              value: "False"
+            - name: ENABLE_IMAGE_EDIT
+              value: "False"
+            - name: ENABLE_NOTES
+              value: "False"
+            - name: ENABLE_MEMORIES
+              value: "False"
+            - name: ENABLE_CHANNELS
+              value: "False"
+            - name: ENABLE_CALENDAR
+              value: "False"
+            - name: ENABLE_AUTOMATIONS
+              value: "False"
+            - name: ENABLE_USER_STATUS
+              value: "False"
+            - name: ENABLE_COMMUNITY_SHARING
+              value: "False"
+            - name: ENABLE_MESSAGE_RATING
+              value: "False"
+            - name: ENABLE_TAGS_GENERATION
+              value: "False"
+            - name: ENABLE_FOLLOW_UP_GENERATION
+              value: "False"
+            - name: ENABLE_VERSION_UPDATE_CHECK
+              value: "False"
+
+            # Buttons that only the permissions of the daily account can hide
+            - name: USER_PERMISSIONS_CHAT_STT
+              value: "False"
+            - name: USER_PERMISSIONS_CHAT_TTS
+              value: "False"
+            - name: USER_PERMISSIONS_CHAT_CALL
+              value: "False"
+            - name: USER_PERMISSIONS_CHAT_WEB_UPLOAD
+              value: "False"
+            - name: USER_PERMISSIONS_CHAT_SHARE
+              value: "False"
+            - name: USER_PERMISSIONS_CHAT_RATE_RESPONSE
+              value: "False"
+            - name: USER_PERMISSIONS_CHAT_VALVES
+              value: "False"
+            - name: USER_PERMISSIONS_FEATURES_WEB_SEARCH
+              value: "False"
+            - name: USER_PERMISSIONS_FEATURES_IMAGE_GENERATION
+              value: "False"
+            - name: USER_PERMISSIONS_FEATURES_CODE_INTERPRETER
+              value: "False"
+            - name: USER_PERMISSIONS_FEATURES_NOTES
+              value: "False"
+            - name: USER_PERMISSIONS_FEATURES_MEMORIES
+              value: "False"
+            - name: USER_PERMISSIONS_FEATURES_CHANNELS
+              value: "False"
+            - name: USER_PERMISSIONS_FEATURES_CALENDAR
+              value: "False"
+          ports:
+            - name: http
+              containerPort: 8080
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: data
+              mountPath: /app/backend/data
+            - name: system-prompt
+              mountPath: /config
+              readOnly: true
+          resources:
+            requests:
+              cpu: 50m
+              memory: 512Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: open-webui-data
+        - name: system-prompt
+          configMap:
+            name: system-prompt

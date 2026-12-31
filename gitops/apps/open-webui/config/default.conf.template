@@ -1,0 +1,67 @@
+# Basic auth in front of Open WebUI. Traefik's basicAuth does not work here:
+# the web app sends "Authorization: Bearer ...", which replaces the browser's
+# basic auth. So basic auth is checked once, then a secret cookie proves it.
+# ${GATE_COOKIE} is filled in from the secret open-webui-gate at the start.
+map_hash_bucket_size 256;
+
+map $cookie_owui_gate $gate_realm {
+    default          "Private";
+    "${GATE_COOKIE}" "off";
+}
+
+# Only sent with successful answers (add_header without "always"), so never
+# with the 401 of a failed basic auth.
+map $cookie_owui_gate $gate_set_cookie {
+    default          "owui_gate=${GATE_COOKIE}; Path=/; Max-Age=2592000; Secure; HttpOnly; SameSite=Lax";
+    "${GATE_COOKIE}" "";
+}
+
+# Open WebUI reads any Authorization header as its own token.
+map $http_authorization $app_authorization {
+    default      "";
+    "~*^Bearer " $http_authorization;
+}
+
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ""      "";
+}
+
+# Slows down password guessing; requests with the cookie are not limited.
+map $cookie_owui_gate $gate_limit_key {
+    default          $http_x_real_ip;
+    "${GATE_COOKIE}" "";
+}
+limit_req_zone $gate_limit_key zone=gate:1m rate=2r/s;
+limit_req_status 429;
+
+server {
+    listen 8080;
+    server_tokens off;
+    access_log off;
+
+    location = /gate-health {
+        return 200 "ok\n";
+    }
+
+    location / {
+        limit_req zone=gate burst=20 nodelay;
+        auth_basic $gate_realm;
+        auth_basic_user_file /etc/nginx/auth/users;
+        add_header Set-Cookie $gate_set_cookie;
+
+        proxy_pass http://open-webui:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header Authorization $app_authorization;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_set_header X-Real-IP $http_x_real_ip;
+        proxy_set_header X-Forwarded-For $http_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+        # Answers are streamed, and reasoning models can be silent for minutes.
+        proxy_buffering off;
+        proxy_read_timeout 900s;
+        client_max_body_size 50m;
+    }
+}

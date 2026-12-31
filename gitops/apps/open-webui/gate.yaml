@@ -1,0 +1,96 @@
+# nginx with basic auth, the only way to Open WebUI (see networkpolicy.yaml).
+apiVersion: v1
+kind: Service
+metadata:
+  name: gate
+spec:
+  selector:
+    app: gate
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gate
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: gate
+  template:
+    metadata:
+      labels:
+        app: gate
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        fsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: nginx
+          image: nginxinc/nginx-unprivileged:1.29.4-alpine
+          env:
+            - name: NGINX_ENVSUBST_FILTER
+              value: ^GATE_COOKIE$
+            - name: GATE_COOKIE
+              valueFrom:
+                secretKeyRef:
+                  name: open-webui-gate
+                  key: cookie
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /gate-health
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /gate-health
+              port: http
+            periodSeconds: 30
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: template
+              mountPath: /etc/nginx/templates
+              readOnly: true
+            - name: users
+              mountPath: /etc/nginx/auth
+              readOnly: true
+            - name: conf
+              mountPath: /etc/nginx/conf.d
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 500m
+              memory: 64Mi
+      volumes:
+        - name: template
+          configMap:
+            name: gate-nginx
+        - name: users
+          secret:
+            secretName: open-webui-gate
+            items:
+              - key: users
+                path: users
+        - name: conf
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}

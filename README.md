@@ -298,6 +298,18 @@ kubectl -n monitoring port-forward svc/monitoring-grafana 3000:80
 # Open http://localhost:3000 and log in with grafana_username / grafana_password
 ```
 
+## Open WebUI (chat)
+
+https://chat.tools.simon-frey.com is a chat for authorised security research with models from [noirdoc](https://noirdoc.de), which picks the cheapest provider for each model. It needs `open_webui_noirdoc_api_key` in `terraform.tfvars` and the DNS record `chat.tools` → LB IP.
+
+It is behind two logins: basic auth (`gate`), then an Open WebUI account. Use `daily`; `admin` is only for administration and sees more buttons. Terraform generates all of them:
+
+```bash
+terraform output -json open_webui_logins | jq
+```
+
+Models, features and the system prompt (`config/system-prompt.md`) are set in `gitops/apps/open-webui/`. Changes made in the UI's admin settings are lost at the next restart. Chats are on a volume that `terraform destroy` deletes.
+
 ## ArgoCD UI
 
 The K8s API is only reachable through the WireGuard tunnel. If wireproxy isn't running (e.g. after a reboot), start it first:

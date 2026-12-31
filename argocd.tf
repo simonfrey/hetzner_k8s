@@ -375,6 +375,77 @@ resource "kubernetes_secret" "lists_s3" {
   }
 }
 
+# --- open-webui (chat.tools.simon-frey.com) ---
+# Two logins: basic auth in nginx ("gate"), then the Open WebUI account.
+
+resource "kubernetes_namespace" "open_webui" {
+  metadata {
+    name = "open-webui"
+  }
+
+  depends_on = [helm_release.cilium]
+}
+
+resource "random_string" "open_webui_user" {
+  for_each = toset(["gate", "admin", "daily"])
+  length   = 12
+  upper    = false
+  special  = false
+}
+
+resource "random_password" "open_webui" {
+  for_each = toset(["gate", "admin", "daily"])
+  length   = 32
+  special  = false
+}
+
+# Not random_id: Terraform prints its value. Lowercase, because nginx compares
+# the cookie without regard to case.
+resource "random_password" "open_webui_keys" {
+  for_each = toset(["cookie", "secret_key"])
+  length   = 64
+  upper    = false
+  special  = false
+}
+
+locals {
+  # Login names, not real mailboxes. The prefix is there because of names that
+  # start with a digit.
+  open_webui_users = {
+    gate  = "u${random_string.open_webui_user["gate"].result}"
+    admin = "u${random_string.open_webui_user["admin"].result}@chat.invalid"
+    daily = "u${random_string.open_webui_user["daily"].result}@chat.invalid"
+  }
+}
+
+resource "kubernetes_secret" "open_webui_gate" {
+  metadata {
+    name      = "open-webui-gate"
+    namespace = kubernetes_namespace.open_webui.metadata[0].name
+  }
+
+  data = {
+    users  = "${local.open_webui_users.gate}:${random_password.open_webui["gate"].bcrypt_hash}"
+    cookie = random_password.open_webui_keys["cookie"].result
+  }
+}
+
+resource "kubernetes_secret" "open_webui_secrets" {
+  metadata {
+    name      = "open-webui-secrets"
+    namespace = kubernetes_namespace.open_webui.metadata[0].name
+  }
+
+  data = {
+    secret-key      = random_password.open_webui_keys["secret_key"].result
+    admin-email     = local.open_webui_users.admin
+    admin-password  = random_password.open_webui["admin"].result
+    user-email      = local.open_webui_users.daily
+    user-password   = random_password.open_webui["daily"].result
+    noirdoc-api-key = var.open_webui_noirdoc_api_key
+  }
+}
+
 # --- kwatch ---
 
 resource "kubernetes_namespace" "kwatch" {

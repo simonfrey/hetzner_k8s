@@ -1,0 +1,22 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: open-webui
+resources:
+  - deployment.yaml
+  - gate.yaml
+  - ingress.yaml
+  - middleware.yaml
+  - networkpolicy.yaml
+  - pvc.yaml
+  - setup-job.yaml
+# The names get a hash of the content, so a change restarts the pods.
+configMapGenerator:
+  - name: system-prompt
+    files:
+      - config/system-prompt.md
+  - name: gate-nginx
+    files:
+      - config/default.conf.template
+  - name: setup
+    files:
+      - config/create_user.py

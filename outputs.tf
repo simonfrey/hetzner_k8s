@@ -109,6 +109,17 @@ output "browsh_password" {
   sensitive   = true
 }
 
+output "open_webui_logins" {
+  description = "Logins for https://chat.tools.simon-frey.com: basic auth, the daily account and the admin"
+  value = {
+    for name, user in local.open_webui_users : name => {
+      username = user
+      password = random_password.open_webui[name].result
+    }
+  }
+  sensitive = true
+}
+
 output "website_deploy_key_public" {
   description = "SSH public key to add as GitHub deploy key on simonfrey/simon-frey.com"
   value       = var.enable_website ? tls_private_key.website_deploy_key[0].public_key_openssh : null

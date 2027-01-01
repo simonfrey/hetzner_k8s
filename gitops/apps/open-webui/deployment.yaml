@@ -82,6 +82,11 @@ spec:
               value: "False"
             - name: SHOW_ADMIN_DETAILS
               value: "False"
+            # Admin-creatable, revocable API keys (Settings -> Account -> API Keys).
+            # Used to authenticate the one-off bulk upload of the Security Knowledge
+            # collection (scripts/knowledge-upload.sh).
+            - name: ENABLE_API_KEYS
+              value: "True"
             - name: WEBUI_ADMIN_EMAIL
               valueFrom:
                 secretKeyRef:

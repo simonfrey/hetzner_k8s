@@ -183,6 +183,13 @@ spec:
                 secretKeyRef:
                   name: open-webui-secrets
                   key: noirdoc-api-key
+            # Cap how many embedding requests one document's chunks fan out to
+            # noirdoc in parallel. Default 0 = unlimited, which lets a large doc
+            # fire dozens of concurrent calls and trip noirdoc's rate limit (429)
+            # during bulk ingestion. Keep batch size at 1 (one chunk per request)
+            # so a large markdown section never exceeds the model's token limit.
+            - name: RAG_EMBEDDING_CONCURRENT_REQUESTS
+              value: "4"
 
             # --- RAG: hybrid search (keywords + vectors), no reranker ---
             # Keywords help with exact names such as CVE numbers. noirdoc bills
